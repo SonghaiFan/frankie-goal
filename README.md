@@ -2,19 +2,23 @@
 
 <p align="center"><b>Break what you want to do into actions, then make room to start each day.</b></p>
 
-<p align="center"><a href="https://songhaifan.github.io/frankie-goal/">Introduction</a> · <a href="https://frankie-goal.vercel.app">Open app</a> · <a href="docs/guide.md">Guide</a> · <a href="README.zh-CN.md">中文</a></p>
+<p align="center">把想做的事拆成行动，再为每天留出可以开始的时间。</p>
+
+<p align="center"><a href="https://songhaifan.github.io/frankie-goal/">Introduction / 项目介绍</a> · <a href="https://frankie-goal.vercel.app">Open app / 打开应用</a> · <a href="docs/guide.md">Guide / 使用指南</a></p>
 
 <p align="center"><img src="docs/readme/assets/current-mobile.png" width="320" alt="Frankie Goal — actual application interface"></p>
 
-## What it does
+## What it does / 可以做什么
 
-- Break goals into stages and actions while retaining their source, dependencies and completion criteria.
-- Plan daily actions within available time and surface one thing you can start today.
-- Keep plans organized with notes, local storage and JSON backups.
+- Break goals into stages and actions while retaining their source, dependencies and completion criteria.<br>拆解目标、阶段和行动，保留来源、依赖与完成标准。
+- Plan daily actions within available time and surface one thing you can start today.<br>按可用时间滚动安排每日行动，先看今天能开始的一件事。
+- Keep plans organized with notes, local storage and JSON backups.<br>用笔记、本地保存和 JSON 备份持续整理计划。
 
-## Run locally
+## Run locally / 本地运行
 
 Requires Node.js 22.18+ or Node.js 24+. For a fresh checkout:
+
+需要 Node.js 22.18+ 或 Node.js 24+。首次配置时：
 
 ```sh
 npm ci
@@ -24,11 +28,15 @@ npm run dev
 
 Open http://localhost:3000. AI decomposition uses the server-side `OPENROUTER_API_KEY`; select a model through `OPENROUTER_MODEL`.
 
-## Before you start
+打开 http://localhost:3000。AI 拆解使用服务端 `OPENROUTER_API_KEY`；模型可通过 `OPENROUTER_MODEL` 配置。
+
+## Before you start / 开始之前
 
 You can manage goals, actions, schedules and backups manually without an API key. Data stays in this browser, with no account or cloud sync. Legacy imports and parent/child task migration are covered in the project guide.
 
-## For developers
+不配置 key 也可以手动管理目标、行动、日程和备份。数据保存在当前浏览器，没有账户或云端同步。旧数据导入和父子任务迁移规则见项目指南。
+
+## For developers / 开发说明
 
 ```sh
 npm run typecheck
@@ -36,11 +44,13 @@ npm test
 npm run build
 ```
 
-[Project guide (中文)](docs/guide.md) · [Artwork](docs/readme/README.md)
+[Project guide / 项目指南](docs/guide.md) · [Artwork / 视觉素材](docs/readme/README.md)
 
-## License
+## License / 许可
 
 Original code is available under the [MIT license](LICENSE). Some assets keep their own licences; see [third-party notices](THIRD_PARTY_NOTICES.md).
+
+原创代码采用 [MIT 许可](LICENSE)。部分素材保留各自的许可，见[第三方声明](THIRD_PARTY_NOTICES.md)。
 
 ---
 
