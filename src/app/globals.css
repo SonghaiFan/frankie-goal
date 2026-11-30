@@ -4,8 +4,8 @@
 
 @layer base {
   :root {
-    --background: 0 0% 100%;
-    --foreground: 0 0% 3.9%;
+    --background: 40 18% 95%;
+    --foreground: 80 3% 9%;
 
     --card: 0 0% 100%;
     --card-foreground: 0 0% 3.9%;
@@ -13,7 +13,7 @@
     --popover: 0 0% 100%;
     --popover-foreground: 0 0% 3.9%;
 
-    --primary: 0 0% 0%;
+    --primary: 80 3% 9%;
     --primary-foreground: 0 0% 100%;
 
     --secondary: 0 0% 96.1%;
@@ -28,11 +28,13 @@
     --destructive: 0 84.2% 60.2%;
     --destructive-foreground: 0 0% 98%;
 
-    --border: 0 0% 89.8%;
-    --input: 0 0% 89.8%;
-    --ring: 0 0% 3.9%;
+    --border: 40 8% 85%;
+    --input: 40 8% 80%;
+    --ring: 357 69% 50%;
 
-    --radius: 0.5rem;
+    --destructive: 357 69% 50%;
+    --paddle: 357 69% 50%;
+    --radius: 0.75rem;
   }
 
   .dark {
@@ -66,12 +68,56 @@
   }
 }
 
-body { font-family: Arial, "PingFang SC", sans-serif; }
-.goal-workspace { --chart-easy:#a3b6a0; --chart-medium:#c2a66c; --chart-hard:#a77870; }
-.goal-workspace .diffused-card { background:rgba(255,255,255,.7); border:1px solid #dedbd5; box-shadow:0 8px 32px #00000005; }
-.goal-workspace .text-gradient { color:#1a1a1a; }
-.goal-workspace .text-diffusion { text-shadow:0 1px 14px #00000012; }
+body {
+  font-family: Inter, "Inter Variable", system-ui, -apple-system, "PingFang SC", "Hiragino Sans GB", sans-serif;
+  background: #f4f2ee; color: #181917;
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3 { letter-spacing: -0.02em; }
+::selection { background: #D7282F; color: #fff; }
+.goal-workspace { --chart-easy:#a3b6a0; --chart-medium:#c2a66c; --chart-hard:#D7282F; }
+.goal-workspace .diffused-card { background:#fff; border:1px solid #e2ded6; box-shadow:0 1px 0 #0000000a; }
+.goal-workspace .text-gradient { color:#181917; }
+.goal-workspace .text-diffusion { text-shadow:none; }
 @keyframes shimmer { from { transform:translateX(-100%); } to { transform:translateX(100%); } }
 @keyframes fadeIn { from { opacity:0; } to { opacity:1; } }
 .animate-fade-in, .animate-slide-up { animation:fadeIn .3s ease-out; }
-@media (prefers-reduced-motion:reduce) { *, *::before, *::after { animation:none!important; transition:none!important; } }
+
+/* ---- Paddle: the app's small, slightly dark joke ---------------------- */
+.paddle-card { position: relative; overflow: hidden; }
+.paddle-card::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 6px; background: #D7282F; }
+@keyframes paddle-swat {
+  0%   { transform: translate(40%, -30%) rotate(-55deg); opacity: 0; }
+  35%  { transform: translate(10%, -10%) rotate(-70deg); opacity: 1; }
+  55%  { transform: translate(0, 0) rotate(12deg); }
+  62%  { transform: translate(0, 0) rotate(4deg); }
+  85%  { transform: translate(0, 0) rotate(8deg); opacity: 1; }
+  100% { transform: translate(0, 0) rotate(8deg); opacity: 0; }
+}
+@keyframes paddle-hang {
+  0% { transform: translateY(-20px) rotate(-18deg); opacity: 0; }
+  40% { transform: translateY(0) rotate(10deg); opacity: 1; }
+  60% { transform: rotate(-6deg); } 80% { transform: rotate(3deg); }
+  100% { transform: rotate(0); opacity: 1; }
+}
+@keyframes slap-burst {
+  0%, 50% { transform: scale(.4) rotate(-8deg); opacity: 0; }
+  58% { transform: scale(1.15) rotate(-8deg); opacity: 1; }
+  70% { transform: scale(1) rotate(-8deg); }
+  90% { opacity: 1; } 100% { opacity: 0; }
+}
+@keyframes stamp-in {
+  0% { transform: scale(1.8) rotate(-14deg); opacity: 0; }
+  60% { transform: scale(.94) rotate(-8deg); opacity: 1; }
+  100% { transform: scale(1) rotate(-8deg); opacity: 1; }
+}
+@keyframes card-shake { 0%,52%,100% { transform: none; } 56% { transform: translate(2px,1px); } 60% { transform: translate(-2px,-1px); } 64% { transform: translate(1px,0); } }
+.slap-shake { animation: card-shake .9s ease-out; }
+.paddle-swat { animation: paddle-swat .9s cubic-bezier(.2,.9,.3,1) forwards; transform-origin: 20% 85%; }
+.paddle-hang { animation: paddle-hang 1.2s ease-out forwards; transform-origin: 15% 90%; }
+.slap-burst { animation: slap-burst .9s ease-out forwards; }
+.stamp-in { animation: stamp-in .45s cubic-bezier(.2,.9,.3,1.2) forwards; }
+.paddle-wiggle:hover img { transform: rotate(-10deg); }
+.paddle-wiggle img { transition: transform .25s cubic-bezier(.2,.9,.3,1.4); transform-origin: 20% 85%; }
+
+@media (prefers-reduced-motion:reduce) { *, *::before, *::after { animation:none!important; transition:none!important; } .paddle-swat, .slap-burst { opacity: 1; } }

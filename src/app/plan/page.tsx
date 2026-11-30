@@ -51,13 +51,14 @@ export default function PlanPage() {
   return (
     <>
       <AppNavigation />
-      <main className="container py-6 space-y-6">
+      <main className="container max-w-7xl py-8 space-y-6">
         <header className="space-y-4">
           <div className="flex flex-wrap justify-between items-center gap-4">
             <div>
-              <h1 className="text-2xl font-semibold">今天，先向前一点</h1>
-              <p className="text-sm text-muted-foreground mt-1">
-                计划可以调整，已经做过的不会清零。
+              <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground mb-2">Today → <span className="text-paddle">啪</span></p>
+              <h1 className="text-3xl md:text-4xl font-extrabold tracking-tight">今天，先向前一点</h1>
+              <p className="text-sm text-muted-foreground mt-2">
+                计划可以调整，已经做过的不会清零。板子只管开头那一下。
               </p>
             </div>
             <DataControls />
@@ -112,8 +113,8 @@ export default function PlanPage() {
         ) : (
           <>
             <NextAction />
-            <details className="rounded-xl border p-4"><summary className="cursor-pointer text-sm">查看完整计划与已完成行动</summary><div className="mt-4"><ScheduledTasks /></div></details>
-            <details className="rounded-xl border p-4"><summary className="cursor-pointer text-sm">查看时间日历</summary>
+            <details className="rounded-2xl border bg-white p-4"><summary className="cursor-pointer text-sm">查看完整计划与已完成行动</summary><div className="mt-4"><ScheduledTasks /></div></details>
+            <details className="rounded-2xl border bg-white p-4"><summary className="cursor-pointer text-sm">查看时间日历</summary>
             {data ? (
               <TimeBlockView dateRange={data.dateRange} />
             ) : (

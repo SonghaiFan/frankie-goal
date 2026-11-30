@@ -18,7 +18,8 @@ const config: Config = {
     },
     extend: {
       colors: {
-        ink: { DEFAULT: "#1a1a1a", dim: "rgba(26,26,26,.4)" },
+        ink: { DEFAULT: "#181917", dim: "rgba(24,25,23,.45)" },
+        paddle: { DEFAULT: "#D7282F", dark: "#B21E25", soft: "#FBE9EA" },
         paper: "#f4f2ee", surface: "#ffffff",
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",

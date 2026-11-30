@@ -17,6 +17,7 @@ import { NextAction } from "@/components/NextAction";
 import { DailyPlanBuilder } from "@/components/DailyPlanBuilder";
 import { DataControls } from "@/components/DataControls";
 import { Button } from "@/components/ui/button";
+import { PaddleMark } from "@/components/Paddle";
 import { toast } from "sonner";
 const PlanDisplay = dynamic(
   () => import("@/features/goals/components/PlanDisplay"),
@@ -147,22 +148,24 @@ function Goals() {
         <div className="max-w-7xl mx-auto p-5 md:p-8">
           <div className="flex flex-wrap justify-between items-end gap-4 mb-8">
             <div>
-              <p className="text-xs uppercase tracking-widest text-muted-foreground mb-3">
-                Goals → Actions → Time
+              <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground mb-3">
+                Goals → Actions → <span className="text-paddle">啪</span>
               </p>
-              <h1 className="text-3xl md:text-4xl font-semibold tracking-tight">
-                把想做的事，变成每天的行动。
+              <h1 className="text-3xl md:text-5xl font-extrabold tracking-tight leading-[1.1]">
+                把想做的事，<br className="hidden md:block" />
+                <span className="text-paddle">拍板</span>成每天的行动。
               </h1>
+              <p className="mt-3 text-sm text-muted-foreground">板子是用来拍板的，不是用来拍你的。大多数时候。</p>
             </div>
             <DataControls />
           </div>
-          {mounted && tasks.length > 0 && <NextAction />}
+          {mounted && tasks.length > 0 && <div className="mb-8"><NextAction /></div>}
           <div className="grid lg:grid-cols-[240px_minmax(0,1fr)] gap-8">
             <aside className="space-y-4">
               <Button
                 disabled={loading}
                 variant="outline"
-                className="w-full"
+                className="w-full h-11"
                 onClick={() => {
                   setActiveId(null);
                   setError("");
@@ -181,14 +184,17 @@ function Goals() {
                   <option value="en">English</option>
                 </select>
               </label>
-              <h2 className="text-xs text-muted-foreground pt-3">
+              <h2 className="text-xs font-semibold uppercase tracking-widest text-muted-foreground pt-3">
                 目标归档 · {plans.length}
               </h2>
+              {plans.length === 0 && (
+                <p className="text-xs text-muted-foreground">还没有目标。板子闲得发慌。</p>
+              )}
               <div className="flex lg:flex-col gap-2 overflow-auto">
                 {plans.map((p) => (
                   <div
                     key={p.id}
-                    className={`flex min-w-[170px] lg:min-w-0 rounded-lg border ${activeId === p.id ? "border-ink bg-white" : "border-transparent"}`}
+                    className={`relative flex min-w-[170px] lg:min-w-0 rounded-xl border transition-colors ${activeId === p.id ? "border-ink/15 bg-white shadow-sm before:absolute before:left-0 before:top-2 before:bottom-2 before:w-[3px] before:rounded-full before:bg-paddle" : "border-transparent hover:bg-white/60"}`}
                   >
                     <button
                       disabled={loading}
@@ -204,7 +210,7 @@ function Goals() {
                     <button
                       disabled={loading}
                       aria-label={`删除目标 ${p.goal}`}
-                      className="px-2 text-muted-foreground"
+                      className="px-2 text-muted-foreground hover:text-paddle"
                       onClick={() => {
                         if (window.confirm("删除此目标及关联日程？")) {
                           deletePlan(p.id);
@@ -225,27 +231,34 @@ function Goals() {
                     e.preventDefault();
                     void generate();
                   }}
-                  className="rounded-2xl bg-white/70 border p-6 space-y-5"
+                  className="paddle-card rounded-2xl bg-white border p-6 pl-8 md:p-8 md:pl-10 space-y-5"
                 >
-                  <label htmlFor="goal" className="block font-medium">
-                    你的下一个目标是什么？
-                  </label>
+                  <div className="flex items-start justify-between gap-4">
+                    <div>
+                      <label htmlFor="goal" className="block text-xl font-bold">
+                        你的下一个目标是什么？
+                      </label>
+                      <p className="mt-1 text-sm text-muted-foreground">写一句话就行。拆成能开始的小行动，是我们的事。</p>
+                    </div>
+                    {tasks.length === 0 && <PaddleMark size={64} className="hidden sm:block shrink-0 -mt-2" />}
+                  </div>
                   <textarea
                     id="goal"
                     maxLength={5000}
                     value={draft}
                     onChange={(e) => setDraft(e.target.value)}
                     placeholder="例如：三个月内完成作品集，每周可以投入五小时"
-                    className="w-full min-h-32 rounded-lg border bg-transparent p-4"
+                    className="w-full min-h-32 rounded-xl border border-ink/20 bg-paper/40 p-4 text-base focus:outline-none focus:border-ink focus:ring-2 focus:ring-paddle/30"
                     required
                     disabled={loading}
                   />
                   <div className="flex flex-wrap gap-3">
-                    <Button disabled={loading || !draft.trim()} type="submit">
-                      {loading ? "正在拆解…" : "AI 拆解目标"}
+                    <Button variant="paddle" size="lg" disabled={loading || !draft.trim()} type="submit">
+                      {loading ? "正在拆解…板子已就位" : "AI 拆解目标"}
                     </Button>
                     <Button
                       variant="outline"
+                      size="lg"
                       type="button"
                       disabled={loading || !draft.trim()}
                       onClick={manual}
@@ -254,7 +267,7 @@ function Goals() {
                     </Button>
                     <Link
                       href="/plan"
-                      className="text-sm self-center underline"
+                      className="text-sm self-center underline underline-offset-4"
                     >
                       直接规划时间
                     </Link>
@@ -267,7 +280,7 @@ function Goals() {
               {error && (
                 <p
                   role="alert"
-                  className="p-4 border border-red-200 rounded-lg text-sm text-red-700"
+                  className="p-4 border border-paddle/30 bg-paddle-soft rounded-xl text-sm text-paddle-dark"
                 >
                   {error}
                 </p>
@@ -296,7 +309,7 @@ function Goals() {
                       </select>
                     </label>
                   )}
-                  <h2 className="text-3xl font-semibold">{plan.goal}</h2>
+                  <h2 className="text-3xl md:text-4xl font-extrabold tracking-tight">{plan.goal}</h2>
                   {!loading && saved && (
                     <DailyPlanBuilder key={saved.id} plan={saved} />
                   )}
@@ -317,7 +330,7 @@ function Goals() {
                   />
                   {!loading && saved && (
                     <>
-                      <details className="rounded-xl border bg-white/60 p-5 space-y-4">
+                      <details className="rounded-2xl border bg-white p-5 space-y-4">
                         <summary className="text-sm cursor-pointer text-muted-foreground">
                           手动安排单个原始步骤
                         </summary>
@@ -396,9 +409,9 @@ function Goals() {
                           addStep(new FormData(e.currentTarget));
                           e.currentTarget.reset();
                         }}
-                        className="rounded-xl border p-5 space-y-3"
+                        className="rounded-2xl border border-dashed border-ink/25 p-5 space-y-3"
                       >
-                        <h3 className="font-semibold">添加行动</h3>
+                        <h3 className="font-bold">添加行动</h3>
                         <div className="flex flex-wrap gap-3">
                           <input
                             aria-label="行动名称"
