@@ -4,53 +4,61 @@
 
 <p align="center">把想做的事拆成行动，再为每天留出可以开始的时间。</p>
 
-<p align="center"><a href="https://songhaifan.github.io/frankie-goal/">Introduction / 项目介绍</a> · <a href="https://frankie-goal.vercel.app">Open app / 打开应用</a> · <a href="docs/guide.md">Guide / 使用指南</a></p>
+<p align="center"><a href="https://songhaifan.github.io/frankie-goal/">Introduction / 项目介绍</a> · <a href="https://frankie-goal.vercel.app">Open app / 打开应用</a> · <a href="https://github.com/SonghaiFan/frankie-goal/issues">Issues</a></p>
 
 <p align="center"><img src="docs/readme/assets/current-mobile.png" width="320" alt="Frankie Goal — actual application interface"></p>
 
-## What it does / 可以做什么
+## Quick Start / 本地运行
 
-- Break goals into stages and actions while retaining their source, dependencies and completion criteria.<br>拆解目标、阶段和行动，保留来源、依赖与完成标准。
-- Plan daily actions within available time and surface one thing you can start today.<br>按可用时间滚动安排每日行动，先看今天能开始的一件事。
-- Keep plans organized with notes, local storage and JSON backups.<br>用笔记、本地保存和 JSON 备份持续整理计划。
+Requires Node.js 22.18+ or Node.js 24+ (for native TypeScript test execution). Manual goal management, daily planning, and JSON backups work without an API key; AI decomposition uses server-side OpenRouter credentials.
 
-## Run locally / 本地运行
-
-Requires Node.js 22.18+ or Node.js 24+. For a fresh checkout:
-
-需要 Node.js 22.18+ 或 Node.js 24+。首次配置时：
+需要 Node.js 22.18+ 或 Node.js 24+（用于原生 TypeScript 测试运行）。手动目标管理、每日规划与 JSON 备份无需 API key；启用 AI 拆解与规划需配置服务端 OpenRouter 凭据。
 
 ```sh
+git clone https://github.com/SonghaiFan/frankie-goal.git
+cd frankie-goal
 npm ci
 cp .env.example .env.local
 npm run dev
 ```
 
-Open http://localhost:3000. AI decomposition uses the server-side `OPENROUTER_API_KEY`; select a model through `OPENROUTER_MODEL`.
+Environment variables from `.env.example`: `OPENROUTER_API_KEY` (optional, server-side only) and `OPENROUTER_MODEL` (defaults to `google/gemini-3.1-pro-preview`, must support structured outputs). Open `http://localhost:3000`.
 
-打开 http://localhost:3000。AI 拆解使用服务端 `OPENROUTER_API_KEY`；模型可通过 `OPENROUTER_MODEL` 配置。
+`.env.example` 中的环境变量：`OPENROUTER_API_KEY`（可选，仅服务端使用）与 `OPENROUTER_MODEL`（默认 `google/gemini-3.1-pro-preview`，需支持结构化输出）。启动后打开 `http://localhost:3000`。
 
-## Before you start / 开始之前
+## Architecture & Structure / 技术栈与目录结构
 
-You can manage goals, actions, schedules and backups manually without an API key. Data stays in this browser, with no account or cloud sync. Legacy imports and parent/child task migration are covered in the project guide.
+Built with Next.js (App Router), React, TypeScript, Tailwind CSS, Radix UI, Zustand, React Flow, Recharts, Framer Motion, and MDXEditor.
 
-不配置 key 也可以手动管理目标、行动、日程和备份。数据保存在当前浏览器，没有账户或云端同步。旧数据导入和父子任务迁移规则见项目指南。
+采用 Next.js（App Router）、React、TypeScript、Tailwind CSS、Radix UI、Zustand、React Flow、Recharts、Framer Motion 与 MDXEditor 构建。
 
-## For developers / 开发说明
+- `src/app/` — App Router pages (`/`, `/plan`) and server API routes (`api/goals`, `api/daily-plan`, `api/datasets`).<br>`src/app/` — App Router 页面与服务端 API 路由（目标拆解、每日规划、数据集）。
+- `src/components/` — Core workspace components (`DailyPlanBuilder`, `TimeBlockView`, `NextAction`, `ScheduledTasks`, `DataControls`) and `ui/` primitives.<br>`src/components/` — 核心工作区组件与 `ui/` 基础组件。
+- `src/features/` & `src/hooks/` — Feature-level modules and custom React hooks.<br>`src/features/` 与 `src/hooks/` — 业务功能模块与自定义 Hooks。
+- `src/lib/` & `src/types/` — Planning logic, JSON backup/migration utilities, OpenRouter integration, and shared TypeScript types.<br>`src/lib/` 与 `src/types/` — 规划算法、JSON 备份与迁移逻辑、OpenRouter 调用与类型定义。
+- `tests/` & `docs/` — Node TypeScript unit tests (`daily-plan`, `next-action`, `goal-data`, `block-identity`, `openrouter`), [project guide](docs/guide.md), and `site/` Pages generator.<br>`tests/` 与 `docs/` — Node TypeScript 单元测试、[项目指南](docs/guide.md)与 `site/` 介绍页生成脚本。
 
-```sh
-npm run typecheck
-npm test
-npm run build
-```
+## Development & Testing / 开发与测试
 
-[Project guide / 项目指南](docs/guide.md) · [Artwork / 视觉素材](docs/readme/README.md)
+| Command / 命令 | Script / 实际脚本 | Description / 说明 |
+| --- | --- | --- |
+| `npm run dev` | `next dev` | Start Next.js development server at `http://localhost:3000` / 启动本地开发服务器 |
+| `npm run typecheck` | `tsc --noEmit` | Run TypeScript type checking / 执行 TypeScript 类型检查 |
+| `npm test` | `node --experimental-strip-types --test tests/*.test.ts` | Run unit tests with Node native test runner / 使用 Node 原生测试运行器执行单元测试 |
+| `npm run build` | `next build` | Build the production Next.js application / 构建生产版本 |
+| `npm start` | `next start` | Serve the production build locally / 启动生产服务 |
 
-## License / 许可
+## Contributing / 参与贡献
 
-Original code is available under the [MIT license](LICENSE). Some assets keep their own licences; see [third-party notices](THIRD_PARTY_NOTICES.md).
+1. Fork this repository and create a branch from `main`.<br>Fork 本仓库并从 `main` 创建开发分支。
+2. Verify changes with `npm run typecheck`, `npm test`, and `npm run build`.<br>提交前运行 `npm run typecheck`、`npm test` 与 `npm run build` 验证。
+3. Open a pull request describing the change, data migration impact (if any), and verification steps.<br>发起 Pull Request，说明改动内容、数据迁移影响（如有）与验证步骤。
 
-原创代码采用 [MIT 许可](LICENSE)。部分素材保留各自的许可，见[第三方声明](THIRD_PARTY_NOTICES.md)。
+## License / 许可证
+
+Original code is licensed under the [MIT License](LICENSE). Third-party assets retain their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+原创代码采用 [MIT 许可证](LICENSE)。第三方素材保留各自许可，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ---
 
