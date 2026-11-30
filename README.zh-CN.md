@@ -38,6 +38,10 @@ npm run build
 
 [项目指南](docs/guide.md) · [Banner 维护](docs/readme/README.md)
 
+## 许可
+
+原创代码采用 [MIT 许可](LICENSE)。部分素材保留各自的许可，见[第三方声明](THIRD_PARTY_NOTICES.md)。
+
 ---
 
 <!-- series-footer:start -->
