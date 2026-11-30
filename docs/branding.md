@@ -4,6 +4,17 @@ Selected artwork installed 2026-11-27. Source: `visual-review/2026-11-25/icon-re
 
 Use `/frankie-goal-lockup.svg` on light surfaces and `/frankie-goal-lockup-dark.svg` on dark surfaces. Original Frankie signature and outlined product lettering are retained. `/favicon.svg`, PNG/ICO, Apple touch icon and `site.webmanifest` share the app icon. Theme color: `#000000`. Cards remains unchanged; pending Werewolf Wi-Fi refinement is excluded. No deployment is implied.
 
+## Paddle mark · 2026-11-30
+
+The target symbol is replaced by an original flat paddle: diagonal red blade with "G♥AL" knocked out (the heart stands in for the O), round handle hole, and a hanging strap. Generator: `visual-review/2026-11-30/goal-paddle/build.py` (`--apply` rewrites the files below).
+
+- Accent red `#D7282F` on the paddle; strap is ink `#181917` on light surfaces, white on dark. Lettering is a transparent knockout, so it takes the background colour.
+- `frankie-goal-symbol.svg` (light) / `-symbol-dark.svg` (dark): full mark, use at 48 px and up.
+- `frankie-goal-symbol-small.svg`: heart instead of lettering, 24–47 px (favicon.svg, series strip).
+- `frankie-goal-symbol-16.svg`: chunky silhouette with hole, no strap, 23 px and below (favicon-16, ICO 16).
+- `frankie-goal-symbol-mono.svg` / `-symbol-white.svg`: one-colour ink / white.
+- App icon, Apple touch icon and 192/512 PNGs: full mark on a white tile.
+
 ## Contextual presentation · 2026-11-27
 
 The application’s existing typography and layout take priority. Keep native product lettering, the original Frankie signature where it already belongs, and the selected app icon for favicon/home-screen use. Do not replace in-app headings with the generic outlined family lockup when the styles conflict. The stored lockups are optional standalone brand assets, not mandatory header components. Introduction pages retain their own existing typography.
