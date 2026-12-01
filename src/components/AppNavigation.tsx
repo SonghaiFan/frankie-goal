@@ -1,42 +1,47 @@
 "use client";
 import Link from "next/link";
+import { useEffect } from "react";
+import { useStore } from "@/lib/store";
 import { usePathname } from "next/navigation";
 import { PaddleMark, useSlapCount } from "./Paddle";
+import { DataControls } from "./DataControls";
 
 const LINKS = [
-  { href: "/", label: "目标与行动" },
-  { href: "/plan", label: "时间规划" },
+  { href: "/", label: "目标" },
+  { href: "/plan", label: "今天" },
 ];
 
 export function AppNavigation() {
   const path = usePathname();
   const slaps = useSlapCount();
+  const reconcileToday = useStore((s) => s.reconcileToday);
+  // Once a day: expire missed habit runs, slip overdue sessions, ripple what they block.
+  useEffect(() => reconcileToday(), [reconcileToday]);
   return (
-    <nav aria-label="主导航" className="sticky top-0 z-30 border-b border-ink/10 bg-paper/90 backdrop-blur">
-      <div className="mx-auto max-w-7xl px-5 py-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
-        <Link href="/" className="paddle-wiggle flex items-center gap-2.5">
-          <PaddleMark size={40} />
-          <span className="leading-tight">
-            <span className="block text-lg font-extrabold tracking-tight">Frankie Goal</span>
-            <span className="block text-[11px] font-medium text-muted-foreground">拖延？拍一下。</span>
-          </span>
+    <nav aria-label="主导航" className="sticky top-0 z-30 bg-paper/85 backdrop-blur">
+      <div className="mx-auto max-w-6xl px-5 md:px-8 h-16 flex items-center gap-6">
+        <Link href="/" aria-label="Frankie Goal" title="拖延？拍一下。" className="paddle-wiggle flex items-center gap-2">
+          <PaddleMark size={36} />
+          <span className="hidden sm:block text-base font-extrabold tracking-tight">Frankie Goal</span>
         </Link>
         <div className="flex items-center gap-1 text-sm">
           {LINKS.map((l) => {
             const active = path === l.href;
             return (
               <Link key={l.href} href={l.href} aria-current={active ? "page" : undefined}
-                className={`relative px-3 py-2 rounded-lg ${active ? "font-bold text-ink" : "text-muted-foreground hover:text-ink"}`}>
+                className={`px-3 py-2 rounded-lg transition-colors ${active ? "font-bold text-ink" : "text-muted-foreground hover:text-ink"}`}>
                 {l.label}
-                {active && <span aria-hidden="true" className="absolute left-3 right-3 -bottom-[13px] h-[3px] rounded-full bg-paddle" />}
               </Link>
             );
           })}
+        </div>
+        <div className="ml-auto flex items-center gap-1">
           {slaps > 0 && (
-            <span title="今天点过「先做 5 分钟」的次数" className="ml-2 rounded-full bg-paddle-soft px-2.5 py-1 text-xs font-bold text-paddle tabular-nums">
-              今日 啪×{slaps}
+            <span title="今天开工的次数" className="mr-1 text-xs font-black italic text-paddle tabular-nums">
+              啪×{slaps}
             </span>
           )}
+          <DataControls />
         </div>
       </div>
     </nav>

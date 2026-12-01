@@ -120,4 +120,9 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 .paddle-wiggle:hover img { transform: rotate(-10deg); }
 .paddle-wiggle img { transition: transform .25s cubic-bezier(.2,.9,.3,1.4); transform-origin: 20% 85%; }
 
+@keyframes drill-down { from { opacity: 0; transform: translate(28px, 10px) scale(.985); } to { opacity: 1; transform: none; } }
+@keyframes drill-up { from { opacity: 0; transform: translate(-28px, -10px) scale(1.01); } to { opacity: 1; transform: none; } }
+.drill-down { animation: drill-down .35s cubic-bezier(.2,.9,.3,1); }
+.drill-up { animation: drill-up .35s cubic-bezier(.2,.9,.3,1); }
+
 @media (prefers-reduced-motion:reduce) { *, *::before, *::after { animation:none!important; transition:none!important; } .paddle-swat, .slap-burst { opacity: 1; } }

@@ -14,6 +14,7 @@ import {
   type DailySettings,
 } from "@/lib/daily-plan";
 import { Button } from "./ui/button";
+import { CalendarRange, Check, Loader2, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 const WEEKDAYS = [
   { value: 1, label: "一" },
@@ -61,13 +62,6 @@ export function DailyPlanBuilder({ plan }: { plan: PlanResponse }) {
   const existing = tasks.filter((t) => t.planId === plan.id),
     completed = existing.filter((t) => t.done),
     remaining = remainingStepIds(plan, tasks);
-  const unknown = tasks.filter(
-    (t) =>
-      (t.planId !== plan.id || t.done) &&
-      t.date >= settings.startDate &&
-      t.date <= settings.endDate &&
-      taskMinutes(t, plans).estimated,
-  ).length;
   const validationError = useMemo(() => {
     if (!draft) return "";
     try {
@@ -136,325 +130,204 @@ export function DailyPlanBuilder({ plan }: { plan: PlanResponse }) {
         : null,
     );
   }
+  const field = "rounded-md border-b-2 border-ink/20 bg-transparent px-1 font-bold tabular-nums text-ink hover:border-ink focus:border-paddle focus:outline-none";
+  const planned = draft ? draft.actions.reduce((n, a) => n + a.minutes, 0) : 0;
   return (
-    <section
-      aria-label="生成每日计划"
-      className="rounded-2xl border border-ink/20 bg-white/80 p-5 md:p-6 space-y-5"
-    >
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <p className="text-[11px] uppercase tracking-widest text-muted-foreground mb-2">
-            下一步 · 从目标到日历
-          </p>
-          <h3 className="text-xl font-semibold">把这份目标变成每日计划</h3>
-          <p className="text-sm text-muted-foreground mt-2">
-            沿用目标的拆解逻辑，复用已有子任务，细化到可验收的行动后再排期。
-          </p>
-        </div>
+    <section aria-label="生成每日计划" className="space-y-8 pt-4">
+      <header className="flex items-baseline gap-3">
+        <h2 className="text-2xl font-extrabold tracking-tight">排进日历</h2>
         {existing.length > 0 && (
-          <span className="text-xs rounded-full bg-ink/5 px-3 py-2">
-            已安排 {existing.length} 项 · 已完成 {completed.length} 项
-          </span>
+          <a href="/plan" className="text-sm tabular-nums text-muted-foreground hover:text-ink" title="已完成 / 已安排">
+            {completed.length}/{existing.length} ✓
+          </a>
         )}
-      </div>
-      {decomposition && (
-        <p className="text-xs text-muted-foreground">
-          当前拆解路径含 {decomposition.sources.length} 个末级任务，其中 {decomposition.sources.filter((s) => s.planId !== plan.id).length} 个来自已有子拆解。
-          {decomposition.warnings.join(" ")}
+      </header>
+
+      {(remaining.length > 0 || draft) && <fieldset disabled={loading} className="space-y-5">
+        <div role="radiogroup" aria-label="规划方式" className="inline-flex rounded-lg bg-ink/5 p-1 text-sm">
+          {([["rolling", "先做能做的"], ["strict", "截止前做完"]] as const).map(([value, label]) => {
+            const on = (settings.mode ?? "rolling") === value;
+            return (
+              <button key={value} type="button" role="radio" aria-checked={on}
+                title={value === "rolling" ? "滚动规划：先排这一期能做的，其余保留" : "严格截止：本期内排完全部"}
+                onClick={() => change({ mode: value })}
+                className={`rounded-md px-3 py-1.5 font-semibold transition-colors ${on ? "bg-white text-ink shadow-sm" : "text-muted-foreground hover:text-ink"}`}>
+                {label}
+              </button>
+            );
+          })}
+        </div>
+
+        <p className="text-lg leading-[2.4] text-muted-foreground">
+          从{" "}
+          <input aria-label="每日计划开始日期" type="date" value={settings.startDate}
+            onChange={(e) => change({ startDate: e.target.value })} className={field} />
+          {" "}到{" "}
+          <input aria-label="每日计划结束日期" type="date" value={settings.endDate}
+            onChange={(e) => change({ endDate: e.target.value })} className={field} />
+          ，每天{" "}
+          <input aria-label="每天可投入分钟" type="number" min={5} max={480} step={5} value={settings.dailyMinutes}
+            onChange={(e) => change({ dailyMinutes: Number(e.target.value), taskMinutes: Math.min(settings.taskMinutes ?? 30, Math.max(5, Number(e.target.value))) })}
+            className={`${field} w-16 text-center`} />
+          {" "}分钟，每件不超过{" "}
+          <input aria-label="任务颗粒度分钟" title="每个行动的最长时长" type="number" min={5} max={settings.dailyMinutes} step={5} value={settings.taskMinutes ?? 30}
+            onChange={(e) => change({ taskMinutes: Number(e.target.value) })}
+            className={`${field} w-14 text-center`} />
+          {" "}分钟。
         </p>
-      )}
-      <fieldset disabled={loading} className="space-y-4">
-        <label className="block text-sm space-y-2">规划方式
-          <select aria-label="规划方式" value={settings.mode ?? "rolling"} onChange={(e) => change({ mode: e.target.value as "rolling" | "strict" })} className="block w-full border rounded-lg p-2 bg-transparent">
-            <option value="rolling">滚动阶段规划 · 先做本期能做的</option>
-            <option value="strict">严格截止日期 · 本期完成全部目标</option>
-          </select>
-        </label>
-        <p className="text-xs text-muted-foreground">先试行，不需要一次安排完所有事情。没做完的工作会保留，已经完成的不会清零。</p>
-        <details className="text-sm">
-          <summary className="cursor-pointer text-muted-foreground">可选：补充现状与想达到的结果，不清楚也可以先开始</summary>
-          <div className="grid sm:grid-cols-2 gap-3 mt-3">
-            <label>我现在的情况<textarea aria-label="当前情况" maxLength={2000} value={settings.currentSituation || ""} onChange={(e) => change({currentSituation:e.target.value})} placeholder="例如：还没测过水平；每天能稳定专注半小时" className="block w-full border rounded-lg p-2 bg-transparent mt-1" /></label>
-            <label>怎样算有进展<textarea aria-label="目标验收标准" maxLength={2000} value={settings.successCriteria || ""} onChange={(e) => change({successCriteria:e.target.value})} placeholder="例如：先完成一次诊断，找出两个薄弱点" className="block w-full border rounded-lg p-2 bg-transparent mt-1" /></label>
+
+        <div className="flex flex-wrap items-center gap-1.5" aria-label="可安排的星期">
+          {WEEKDAYS.map((day) => {
+            const on = settings.weekdays.includes(day.value);
+            return (
+              <label key={day.value}
+                className={`grid h-9 w-9 cursor-pointer place-items-center rounded-full text-sm font-semibold transition-colors ${on ? "bg-ink text-paper" : "text-muted-foreground hover:bg-ink/5"}`}>
+                <input aria-label={`安排星期${day.label}`} type="checkbox" className="sr-only" checked={on}
+                  onChange={(e) => change({ weekdays: e.target.checked ? [...settings.weekdays, day.value] : settings.weekdays.filter((d) => d !== day.value) })} />
+                {day.label}
+              </label>
+            );
+          })}
+        </div>
+
+        <details className="group/ctx max-w-3xl">
+          <summary className="cursor-pointer list-none text-sm font-semibold text-muted-foreground hover:text-ink">
+            <span className="group-open/ctx:hidden">＋ 现状与进展标准</span>
+            <span className="hidden group-open/ctx:inline">－ 现状与进展标准</span>
+          </summary>
+          <div className="mt-3 grid gap-4 sm:grid-cols-2">
+            <textarea aria-label="当前情况" maxLength={2000} rows={2} value={settings.currentSituation || ""}
+              onChange={(e) => change({ currentSituation: e.target.value })} placeholder="现在：还没测过水平，每天能专注半小时"
+              className="w-full resize-none border-0 border-b border-ink/15 bg-transparent py-2 text-sm placeholder:text-ink/30 focus:border-ink focus:outline-none focus:ring-0" />
+            <textarea aria-label="目标验收标准" maxLength={2000} rows={2} value={settings.successCriteria || ""}
+              onChange={(e) => change({ successCriteria: e.target.value })} placeholder="算进展：完成一次诊断，找出两个薄弱点"
+              className="w-full resize-none border-0 border-b border-ink/15 bg-transparent py-2 text-sm placeholder:text-ink/30 focus:border-ink focus:outline-none focus:ring-0" />
           </div>
         </details>
-        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <label className="text-sm space-y-1.5 block">
-            计划从哪天开始
-            <input
-              aria-label="每日计划开始日期"
-              type="date"
-              value={settings.startDate}
-              onChange={(e) => change({ startDate: e.target.value })}
-              className="block w-full border rounded-lg bg-transparent p-2"
-            />
-          </label>
-          <label className="text-sm space-y-1.5 block">
-            {settings.mode === "strict" ? "全部完成的截止日期" : "这次先安排到哪天"}
-            <input
-              aria-label="每日计划结束日期"
-              type="date"
-              value={settings.endDate}
-              onChange={(e) => change({ endDate: e.target.value })}
-              className="block w-full border rounded-lg bg-transparent p-2"
-            />
-          </label>
-          <label className="text-sm space-y-1.5 block">
-            每天可投入（分钟）
-            <input
-              aria-label="每天可投入分钟"
-              type="number"
-              min={5}
-              max={480}
-              step={5}
-              value={settings.dailyMinutes}
-              onChange={(e) => change({ dailyMinutes: Number(e.target.value), taskMinutes: Math.min(settings.taskMinutes ?? 30, Math.max(5, Number(e.target.value))) })}
-              className="block w-full border rounded-lg bg-transparent p-2"
-            />
-          </label>
-          <label className="text-sm space-y-1.5 block">
-            任务颗粒度（分钟）
-            <input
-              aria-label="任务颗粒度分钟"
-              aria-describedby="task-granularity-help"
-              type="number"
-              min={5}
-              max={settings.dailyMinutes}
-              step={5}
-              value={settings.taskMinutes ?? 30}
-              onChange={(e) => change({ taskMinutes: Number(e.target.value) })}
-              className="block w-full border rounded-lg bg-transparent p-2"
-            />
-          </label>
+      </fieldset>}
+
+      {!draft && (
+        <div className="flex flex-wrap items-center gap-3">
+          {remaining.length > 0 && <Button variant="paddle" size="lg" onClick={() => void generate()} disabled={loading}
+            title={existing.length ? "替换未完成的日程，已完成的保留" : undefined}>
+            {loading ? <Loader2 className="animate-spin" /> : <CalendarRange />}
+            {loading ? "排期中" : existing.length ? "重新排（保留已完成）" : "生成每日计划"}
+          </Button>}
+          {!remaining.length && plan.phases.some((p) => p.steps.length) && (
+            <span className="text-sm text-muted-foreground">全部完成 ✓</span>
+          )}
         </div>
-        <p id="task-granularity-help" className="text-xs text-muted-foreground">
-          拆到多细：每个行动不超过此时长，并有明确产出。较短的完整行动可以保留，不会为了凑时间拉长任务。
-        </p>
-        <div className="flex flex-wrap gap-2 items-center">
-          <span className="text-sm mr-2">可安排的星期</span>
-          {WEEKDAYS.map((day) => (
-            <label
-              key={day.value}
-              className={`flex items-center gap-1.5 border rounded-full px-3 py-1.5 text-sm ${settings.weekdays.includes(day.value) ? "bg-ink text-paper" : "text-muted-foreground"}`}
-            >
-              <input
-                aria-label={`安排星期${day.label}`}
-                type="checkbox"
-                className="sr-only"
-                checked={settings.weekdays.includes(day.value)}
-                onChange={(e) =>
-                  change({
-                    weekdays: e.target.checked
-                      ? [...settings.weekdays, day.value]
-                      : settings.weekdays.filter((d) => d !== day.value),
-                  })
-                }
-              />
-              {day.label}
-            </label>
-          ))}
-        </div>
-      </fieldset>
-      <p className="text-xs text-muted-foreground">
-        每天的额度会扣除其他目标和已完成行动的用时。重新生成将替换本目标尚未完成的日程，保留已完成项。
-        {plan.phases.some((p) => p.isRecurring) &&
-          " 循环行动仅安排在本次日期范围内。"}
-      </p>
-      {unknown > 0 && (
-        <p className="text-xs text-amber-800">
-          有 {unknown} 条已有日程缺少可识别的分钟估时，本次暂按每条 30
-          分钟预留。
-        </p>
       )}
-      <div className="flex flex-wrap gap-3 items-center">
-        <Button
-          onClick={() => void generate()}
-          disabled={loading || !remaining.length}
-        >
-          {loading
-            ? "正在细化行动并安排日期…"
-            : draft
-              ? "重新生成预览"
-              : existing.length
-                ? "重新规划每日行动"
-                : "生成每日计划"}
-        </Button>
-        {!remaining.length && (
-          <span className="text-sm text-muted-foreground">
-            {plan.phases.some((p) => p.steps.length)
-              ? "所有行动都已完成。"
-              : "先添加行动，或使用 AI 拆解目标。"}
-          </span>
-        )}
-        {loading && (
-          <span role="status" className="text-xs text-muted-foreground">
-            正在检查步骤、每日容量和已有日程，通常需要几十秒。
-          </span>
-        )}
-      </div>
-      {error && (
-        <p
-          role="alert"
-          className="text-sm text-red-700 border border-red-200 rounded-lg p-3"
-        >
-          {error}
-        </p>
-      )}
+
+      {error && <p role="alert" className="text-sm font-medium text-paddle-dark">{error}</p>}
+
       {!draft && plan.horizon && (
-        <div className="rounded-lg bg-ink/5 p-3 text-sm space-y-2">
-          <p>本期预期成果（待完成后验收）：{plan.horizon.outcome}</p>
-          <p>待安排工作：{plan.horizon.remainingWork.length} 项 · 建议复盘：{plan.horizon.reviewDate}</p>
-          {!!plan.horizon.remainingWork.length && <details><summary className="cursor-pointer">查看保留的工作</summary><ul className="space-y-2 mt-2">{plan.horizon.remainingWork.map((w,i)=><li key={i}>{w.title}：{w.reason}</li>)}</ul></details>}
-          <a href="/plan" className="underline">先开始一个行动</a>
+        <div className="max-w-3xl space-y-1 border-l-2 border-paddle pl-4 text-sm">
+          <p className="font-semibold">{plan.horizon.outcome}</p>
+          <p className="text-muted-foreground tabular-nums">
+            复盘 {plan.horizon.reviewDate}
+            {!!plan.horizon.remainingWork.length && <> · <span title={plan.horizon.remainingWork.map((w) => `${w.title}：${w.reason}`).join("\n")}>留到以后 {plan.horizon.remainingWork.length} 项</span></>}
+          </p>
         </div>
       )}
+
       {draft && (
-        <div className="space-y-4 border-t pt-5">
-          <div>
-            <h4 className="font-semibold">每日计划预览</h4>
-            <p className="text-sm text-muted-foreground mt-1">
-              {draft.actions.length} 个行动 · {days.length} 天 · 共{" "}
-              {draft.actions.reduce((n, a) => n + a.minutes, 0)}{" "}
-              分钟。可调整下方内容，应用后才会写入日程。
+        <div className="space-y-8">
+          <div className="max-w-3xl space-y-2">
+            <p className="text-sm tabular-nums text-muted-foreground">
+              <strong className="text-ink">{draft.actions.length}</strong> 个行动 · <strong className="text-ink">{days.length}</strong> 天 · <strong className="text-ink">{planned}</strong>/{draft.capacityMinutes} 分钟
             </p>
+            {draft.horizon && (
+              <div className="border-l-2 border-paddle pl-4 text-sm space-y-1">
+                <p className="font-semibold">{draft.horizon.outcome}</p>
+                <p className="text-muted-foreground">复盘 {draft.horizon.reviewDate}</p>
+                {!!draft.horizon.remainingWork.length && (
+                  <details>
+                    <summary className="cursor-pointer text-muted-foreground hover:text-ink">留到以后 · {draft.horizon.remainingWork.length}</summary>
+                    <ul className="mt-2 space-y-1 text-muted-foreground">
+                      {draft.horizon.remainingWork.map((w, i) => <li key={i}><strong className="text-ink">{w.title}</strong> — {w.reason}{w.estimatedMinutes !== null && ` · ~${w.estimatedMinutes}′`}</li>)}
+                    </ul>
+                  </details>
+                )}
+              </div>
+            )}
+            {draft.assumptions.length > 0 && (
+              <details className="text-sm">
+                <summary className="cursor-pointer text-muted-foreground hover:text-ink">依据 · {draft.assumptions.length}</summary>
+                <ul className="mt-2 list-disc space-y-1 pl-5 text-muted-foreground">{draft.assumptions.map((a, i) => <li key={i}>{a}</li>)}</ul>
+              </details>
+            )}
           </div>
-          {draft.horizon && (
-            <div className="rounded-lg bg-ink/5 p-4 space-y-3 text-sm">
-              <p className="font-medium">本期预期成果 · 完成行动后再验收</p>
-              <p>{draft.horizon.outcome}</p>
-              <p>本期可用 {draft.capacityMinutes} 分钟 · 已安排 {draft.actions.reduce((n, a) => n + a.minutes, 0)} 分钟 · 建议 {draft.horizon.reviewDate} 看看实际进展再调整</p>
-              {!!draft.horizon.remainingWork.length && <details>
-                <summary className="cursor-pointer">以后再安排 · {draft.horizon.remainingWork.length} 项（仍保留在目标中）</summary>
-                <ul className="mt-2 space-y-2">{draft.horizon.remainingWork.map((w, i) => <li key={i}><strong>{w.title}</strong>：{w.reason}（{w.estimatedMinutes === null ? "需要实践后估时" : `估计还需 ${w.estimatedMinutes} 分钟，待验证`}）</li>)}</ul>
-              </details>}
-              {!draft.actions.length && <p>本期没有可安排的行动。调整日期或可用时间即可，原计划和完成记录仍然保留。</p>}
-            </div>
-          )}
-          {draft.assumptions.length > 0 && (
-            <details className="text-sm rounded-lg bg-ink/5 p-3">
-              <summary className="cursor-pointer">
-                估时与安排依据 · {draft.assumptions.length} 条
-              </summary>
-              <ul className="list-disc pl-5 mt-2 space-y-1">
-                {draft.assumptions.map((a, i) => (
-                  <li key={i}>{a}</li>
-                ))}
-              </ul>
-            </details>
-          )}
+
           {days.map((date) => (
-            <section
-              key={date}
-              aria-label={`预览 ${date}`}
-              className="rounded-xl border p-4 space-y-3"
-            >
-              <h5 className="font-semibold text-sm">
-                {date}{" "}
-                <span className="font-normal text-muted-foreground ml-2">
-                  {
-                    ["日", "一", "二", "三", "四", "五", "六"][
-                      parseLocalDate(date).getDay()
-                    ]
-                  }{" "}
-                  ·{" "}
-                  {draft.actions
-                    .filter((a) => a.date === date)
-                    .reduce((n, a) => n + a.minutes, 0)}{" "}
-                  分钟
-                </span>
-              </h5>
-              {draft.actions.map((action, index) =>
-                action.date !== date ? null : (
-                  <div key={index} className="border-t pt-3 space-y-2">
-                    <div className="flex flex-wrap gap-2">
-                      <input
-                        aria-label={`行动 ${index + 1} 标题`}
-                        value={action.title}
-                        onChange={(e) => edit(index, { title: e.target.value })}
-                        className="flex-1 min-w-40 text-sm bg-transparent border rounded p-2"
-                      />
-                      <input
-                        aria-label={`行动 ${index + 1} 日期`}
-                        type="date"
-                        value={action.date}
-                        onChange={(e) => {
-                          if (e.target.value)
-                            edit(index, { date: e.target.value });
-                        }}
-                        className="text-sm bg-transparent border rounded p-2"
-                      />
-                      <label className="flex items-center gap-1 text-xs">
-                        <input
-                          aria-label={`行动 ${index + 1} 分钟`}
-                          type="number"
-                          min={1}
-                          max={draft.settings.taskMinutes ?? draft.settings.dailyMinutes}
-                          value={action.minutes}
-                          onChange={(e) =>
-                            edit(index, { minutes: Number(e.target.value) })
-                          }
-                          className="w-16 text-sm bg-transparent border rounded p-2"
-                        />
-                        分钟
-                      </label>
-                    </div>
-                    <textarea
-                      aria-label={`行动 ${index + 1} 说明`}
-                      value={action.description}
-                      onChange={(e) =>
-                        edit(index, { description: e.target.value })
-                      }
-                      rows={2}
-                      className="w-full text-sm bg-transparent border rounded p-2"
-                    />
-                    {action.acceptance !== undefined && (
-                      <label className="block text-xs text-muted-foreground space-y-1">
-                        完成标准
-                        <textarea aria-label={`行动 ${index + 1} 完成标准`} value={action.acceptance}
-                          onChange={(e) => edit(index, { acceptance: e.target.value })}
-                          className="block w-full text-sm bg-transparent border rounded p-2" rows={2} />
-                      </label>
-                    )}
-                    {!!action.dependsOn?.length && (
-                      <p className="text-xs text-muted-foreground">前置行动：{action.dependsOn.map((id) => draft.actions.find((a) => a.actionId === id)?.title).join("、")}</p>
-                    )}
-                    <p className="text-xs text-muted-foreground">
-                      {action.sourceKey && decomposition?.sources.find((s) => s.key === action.sourceKey)?.path.join(" → ")}
-                      {!action.sourceKey && "来自："}
-                      {
-                        !action.sourceKey && plan.phases
-                          .flatMap((p) => p.steps)
-                          .find((s) => s.id === action.stepId)?.title
-                      }
-                    </p>
-                  </div>
-                ),
-              )}
+            <section key={date} aria-label={`预览 ${date}`}>
+              <h3 className="mb-1 flex items-baseline gap-2 text-sm">
+                <span className="font-bold">{date.slice(5).replace("-", "/")} 周{["日", "一", "二", "三", "四", "五", "六"][parseLocalDate(date).getDay()]}</span>
+                <span className="tabular-nums text-muted-foreground">{draft.actions.filter((a) => a.date === date).reduce((n, a) => n + a.minutes, 0)}′</span>
+              </h3>
+              <ul>
+                {draft.actions.map((action, index) =>
+                  action.date !== date ? null : (
+                    <li key={index} className="group -mx-3 rounded-xl px-3 py-2 hover:bg-white/70 focus-within:bg-white">
+                      <div className="flex items-center gap-2">
+                        <input aria-label={`行动 ${index + 1} 标题`} value={action.title}
+                          onChange={(e) => edit(index, { title: e.target.value })}
+                          className="min-w-0 flex-1 rounded border border-transparent bg-transparent px-1 py-1 font-semibold hover:border-ink/15 focus:border-ink focus:outline-none" />
+                        <input aria-label={`行动 ${index + 1} 日期`} type="date" value={action.date}
+                          onChange={(e) => { if (e.target.value) edit(index, { date: e.target.value }); }}
+                          className="rounded border border-transparent bg-transparent px-1 py-1 text-xs text-muted-foreground hover:border-ink/15 focus:border-ink focus:outline-none" />
+                        <input aria-label={`行动 ${index + 1} 分钟`} type="number" min={1}
+                          max={draft.settings.taskMinutes ?? draft.settings.dailyMinutes} value={action.minutes}
+                          onChange={(e) => edit(index, { minutes: Number(e.target.value) })}
+                          className="w-12 rounded border border-transparent bg-transparent px-1 py-1 text-right text-xs tabular-nums text-muted-foreground hover:border-ink/15 focus:border-ink focus:outline-none" />
+                        <span className="text-xs text-muted-foreground">′</span>
+                      </div>
+                      <div className="hidden space-y-1 pl-1 group-hover:block group-focus-within:block">
+                        <textarea aria-label={`行动 ${index + 1} 说明`} value={action.description} rows={2}
+                          onChange={(e) => edit(index, { description: e.target.value })}
+                          className="w-full resize-none rounded border border-transparent bg-transparent p-1 text-sm text-muted-foreground hover:border-ink/15 focus:border-ink focus:outline-none" />
+                        {action.acceptance !== undefined && (
+                          <div className="flex items-start gap-1">
+                            <Check size={14} className="mt-1.5 shrink-0 text-paddle" aria-hidden="true" />
+                            <textarea aria-label={`行动 ${index + 1} 完成标准`} value={action.acceptance} rows={1}
+                              onChange={(e) => edit(index, { acceptance: e.target.value })}
+                              className="w-full resize-none rounded border border-transparent bg-transparent p-1 text-sm hover:border-ink/15 focus:border-ink focus:outline-none" />
+                          </div>
+                        )}
+                        <p className="px-1 text-xs text-muted-foreground">
+                          {!!action.dependsOn?.length && <>🔒 {action.dependsOn.map((id) => draft.actions.find((a) => a.actionId === id)?.title).join("、")} · </>}
+                          {action.sourceKey
+                            ? decomposition?.sources.find((s) => s.key === action.sourceKey)?.path.join(" → ")
+                            : plan.phases.flatMap((p) => p.steps).find((s) => s.id === action.stepId)?.title}
+                        </p>
+                      </div>
+                    </li>
+                  ),
+                )}
+              </ul>
             </section>
           ))}
-          {validationError && (
-            <p role="alert" className="text-sm text-red-700">
-              {validationError}
-            </p>
-          )}
-          <div className="flex flex-wrap gap-3">
-            <Button
+
+          {validationError && <p role="alert" className="text-sm font-medium text-paddle-dark">{validationError}</p>}
+
+          <div className="flex flex-wrap items-center gap-3">
+            <Button variant="paddle" size="lg"
               disabled={!!validationError || loading || !draft.actions.length}
               onClick={() => {
                 try {
                   apply(plan.id, draft);
-                  toast.success("每日计划已加入日程");
+                  toast.success("已排进日程");
                   router.push("/plan");
                 } catch (e) {
                   setError((e as Error).message);
                 }
-              }}
-            >
-              先试行这份计划 · {draft.actions.length} 个行动
+              }}>
+              <Check /> 就这么排
             </Button>
-            <Button variant="outline" onClick={() => setDraft(null)}>
-              收起预览
+            <Button variant="ghost" size="lg" onClick={() => void generate()} disabled={loading}>
+              {loading ? <Loader2 className="animate-spin" /> : <RotateCcw />} 换一版
             </Button>
+            <Button variant="ghost" size="lg" onClick={() => setDraft(null)}>取消</Button>
           </div>
         </div>
       )}

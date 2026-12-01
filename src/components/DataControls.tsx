@@ -1,8 +1,12 @@
 "use client";
 import { useRef } from "react";
+import { Download, Upload } from "lucide-react";
 import { useStore } from "@/lib/store";
-import { Button } from "./ui/button";
 import { toast } from "sonner";
+import { ask } from "@/lib/ask";
+
+const iconButton = "grid h-9 w-9 place-items-center rounded-lg text-muted-foreground hover:bg-ink/5 hover:text-ink";
+
 export function DataControls() {
   const input = useRef<HTMLInputElement>(null),
     exportData = useStore((s) => s.exportData),
@@ -20,17 +24,13 @@ export function DataControls() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   return (
-    <div className="flex gap-2">
-      <Button size="sm" variant="outline" onClick={download}>
-        导出备份
-      </Button>
-      <Button
-        size="sm"
-        variant="outline"
-        onClick={() => input.current?.click()}
-      >
-        导入数据
-      </Button>
+    <div className="flex">
+      <button type="button" className={iconButton} onClick={download} aria-label="导出备份" title="导出备份">
+        <Download size={16} />
+      </button>
+      <button type="button" className={iconButton} onClick={() => input.current?.click()} aria-label="导入数据" title="导入数据">
+        <Upload size={16} />
+      </button>
       <input
         ref={input}
         aria-label="导入 JSON 数据"
@@ -46,9 +46,7 @@ export function DataControls() {
               throw new Error("文件不能超过 10 MB");
             const data = JSON.parse(await file.text());
             if (
-              !window.confirm(
-                "导入备份将替换其中的时间规划；完整备份还将替换目标与日程。是否继续？",
-              )
+              !(await ask("导入会替换时间规划；完整备份还会替换目标和日程。", "导入"))
             )
               return;
             importData(data);

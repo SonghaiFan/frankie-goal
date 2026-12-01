@@ -1,4 +1,4 @@
-import type { PlanResponse, PlanStep } from "../features/goals/types";
+import type { PlanResponse, PlanStep, Recurrence, WorkKind } from "../features/goals/types";
 import type { DateRange, TimeBlockContent } from "../types/time";
 
 export interface ScheduledTask {
@@ -16,6 +16,18 @@ export interface ScheduledTask {
   sourcePath?: string[];
   acceptance?: string;
   dependsOn?: string[];
+  /** session: from a one-off leaf · occurrence: one run of a habit series · milestone: fixed date. Absent = legacy session. */
+  kind?: "session" | "occurrence" | "milestone";
+  /** Habit series this occurrence belongs to (= the habit step id). */
+  seriesId?: string;
+  /** The rule date this occurrence stands for; with seriesId it is unique. */
+  occurrence?: string;
+  /** A missed habit occurrence. Never rescheduled; a make-up is appended to the series instead. */
+  skipped?: boolean;
+  /** The user fixed this date; ripple never moves it. */
+  pinned?: boolean;
+  /** Date before automatic slipping, for the "顺延 n 天" hint. */
+  originalDate?: string;
 }
 export interface PlannerData {
   dateRange: DateRange;
@@ -74,6 +86,33 @@ const dateValue = (v: unknown): Date => {
   return d;
 };
 
+function workKind(v: unknown): WorkKind {
+  if (!["once", "habit", "milestone"].includes(string(v))) throw new Error("行动类型无效");
+  return v as WorkKind;
+}
+export function validateRecurrence(value: unknown): Recurrence {
+  const r = record(value);
+  const int = (v: unknown, min: number, max: number) => typeof v === "number" && Number.isInteger(v) && v >= min && v <= max;
+  if (!["day", "week"].includes(string(r.every)) || !int(r.minutes, 1, 480)) throw new Error("习惯规则无效");
+  parseLocalDate(string(r.start));
+  if (r.interval !== undefined && !int(r.interval, 1, 52)) throw new Error("习惯间隔无效");
+  if (r.timesPerPeriod !== undefined && !int(r.timesPerPeriod, 1, 7)) throw new Error("每周次数无效");
+  const weekdays = r.weekdays === undefined ? undefined : array(r.weekdays);
+  if (weekdays && (!weekdays.length || weekdays.some((d) => !int(d, 0, 6)) || new Set(weekdays).size !== weekdays.length)) throw new Error("习惯星期无效");
+  if (r.until !== undefined) parseLocalDate(string(r.until));
+  if (r.count !== undefined && !int(r.count, 1, 1000)) throw new Error("习惯次数无效");
+  if (r.until === undefined && r.count === undefined) throw new Error("习惯需要截止日期或总次数");
+  return {
+    every: r.every as Recurrence["every"], minutes: r.minutes as number, start: r.start as string,
+    ...(r.interval !== undefined ? { interval: r.interval as number } : {}),
+    ...(r.timesPerPeriod !== undefined ? { timesPerPeriod: r.timesPerPeriod as number } : {}),
+    ...(weekdays ? { weekdays: weekdays as number[] } : {}),
+    ...(r.until !== undefined ? { until: r.until as string } : {}),
+    ...(r.count !== undefined ? { count: r.count as number } : {}),
+    ...(r.source !== undefined ? { source: string(r.source) } : {}),
+  };
+}
+
 export function validatePlan(value: unknown): PlanResponse {
   const p = record(value);
   if (
@@ -114,6 +153,9 @@ export function validatePlan(value: unknown): PlanResponse {
           difficulty: s.difficulty,
           type: s.type,
           isBreakable: bool(s.isBreakable),
+          ...(s.kind !== undefined ? { kind: workKind(s.kind) } : {}),
+          ...(s.recurrence !== undefined ? { recurrence: validateRecurrence(s.recurrence) } : {}),
+          ...(s.milestoneDate !== undefined ? { milestoneDate: (parseLocalDate(string(s.milestoneDate)), s.milestoneDate as string) } : {}),
         } as PlanStep;
       }),
     };
@@ -277,6 +319,15 @@ export function parseBackup(value: unknown): {
     if (t.sourcePath !== undefined) task.sourcePath = array(t.sourcePath).map(string);
     if (t.acceptance !== undefined) task.acceptance = string(t.acceptance);
     if (t.dependsOn !== undefined) task.dependsOn = array(t.dependsOn).map(string);
+    if (t.kind !== undefined) {
+      if (!["session", "occurrence", "milestone"].includes(string(t.kind))) throw new Error("日程类型无效");
+      task.kind = t.kind as ScheduledTask["kind"];
+    }
+    if (t.seriesId !== undefined) task.seriesId = string(t.seriesId);
+    if (t.occurrence !== undefined) { task.occurrence = string(t.occurrence); parseLocalDate(task.occurrence); }
+    if (t.originalDate !== undefined) { task.originalDate = string(t.originalDate); parseLocalDate(task.originalDate); }
+    if (t.skipped !== undefined) task.skipped = bool(t.skipped);
+    if (t.pinned !== undefined) task.pinned = bool(t.pinned);
     if (t.title !== undefined) task.title = string(t.title);
     if (t.description !== undefined) task.description = string(t.description);
     if (t.batchId !== undefined) {
@@ -297,8 +348,9 @@ export function parseBackup(value: unknown): {
   });
   if (
     new Set(
-      tasks.filter((t) => !t.batchId).map((t) => `${t.planId}:${t.stepId}`),
-    ).size !== tasks.filter((t) => !t.batchId).length ||
+      tasks.filter((t) => !t.batchId && !t.seriesId).map((t) => `${t.planId}:${t.stepId}`),
+    ).size !== tasks.filter((t) => !t.batchId && !t.seriesId).length ||
+    new Set(tasks.filter((t) => t.seriesId).map((t) => `${t.seriesId}:${t.occurrence}`)).size !== tasks.filter((t) => t.seriesId).length ||
     new Set(tasks.map((t) => t.id)).size !== tasks.length
   )
     throw new Error("日程任务重复");

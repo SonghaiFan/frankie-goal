@@ -1,22 +1,26 @@
 "use client";
 import { useEffect, useState } from "react";
 import { NextAction } from "@/components/NextAction";
+import { GanttView } from "@/components/GanttView";
+import { SlipNotice } from "@/components/SlipNotice";
 import { AppNavigation } from "@/components/AppNavigation";
 import { TimeBlockView } from "@/components/TimeBlockView";
 import { ScheduledTasks } from "@/components/ScheduledTasks";
-import { DataControls } from "@/components/DataControls";
 import { SaveIndicator } from "@/components/SaveIndicator";
 import { Button } from "@/components/ui/button";
 import { useStore } from "@/lib/store";
 import { localDate, parseLocalDate } from "@/lib/goal-data";
 import { useDatasets } from "@/hooks/useDatasets";
 import { toast } from "sonner";
+import { ask } from "@/lib/ask";
+import { CalendarDays, ChevronDown } from "lucide-react";
 
 export default function PlanPage() {
   const data = useStore((s) => s.data),
     setData = useStore((s) => s.setData),
     importData = useStore((s) => s.importData);
   const [mounted, setMounted] = useState(false);
+  const [view, setView] = useState<"list" | "gantt">("list");
   const { datasets } = useDatasets();
   useEffect(() => setMounted(true), []);
   function changeDate(value: string, isStart: boolean) {
@@ -36,7 +40,7 @@ export default function PlanPage() {
   async function loadExample(filename: string) {
     if (!filename) return;
     if (
-      !window.confirm("示例将替换当前时间块笔记；目标与日程会保留。是否继续？")
+      !(await ask("示例会替换时间块笔记，目标和日程保留。", "加载示例"))
     )
       return;
     try {
@@ -51,89 +55,64 @@ export default function PlanPage() {
   return (
     <>
       <AppNavigation />
-      <main className="container max-w-7xl py-8 space-y-6">
-        <header className="space-y-4">
-          <div className="flex flex-wrap justify-between items-center gap-4">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground mb-2">Today → <span className="text-paddle">啪</span></p>
-              <h1 className="text-3xl md:text-4xl font-extrabold tracking-tight">今天，先向前一点</h1>
-              <p className="text-sm text-muted-foreground mt-2">
-                计划可以调整，已经做过的不会清零。板子只管开头那一下。
-              </p>
-            </div>
-            <DataControls />
-          </div>
-          {mounted && data && (
-            <details><summary className="text-sm cursor-pointer text-muted-foreground">需要时调整日历范围</summary>
-            <div className="flex flex-wrap items-center gap-4">
-              <label className="text-sm">
-                开始日期{" "}
-                <input
-                  aria-label="开始日期"
-                  type="date"
-                  value={localDate(data.dateRange.from)}
-                  onChange={(e) => changeDate(e.target.value, true)}
-                  className="border rounded px-2 py-1.5"
-                />
-              </label>
-              <label className="text-sm">
-                结束日期{" "}
-                <input
-                  aria-label="结束日期"
-                  type="date"
-                  value={localDate(data.dateRange.to)}
-                  onChange={(e) => changeDate(e.target.value, false)}
-                  className="border rounded px-2 py-1.5"
-                />
-              </label>
-              {datasets.length > 0 && (
-                <select
-                  aria-label="加载示例"
-                  defaultValue=""
-                  onChange={(e) => {
-                    void loadExample(e.target.value);
-                    e.target.value = "";
-                  }}
-                  className="text-sm border rounded p-2 max-w-60"
-                >
-                  <option value="">加载示例…</option>
-                  {datasets.map((d) => (
-                    <option key={d.id} value={d.filename}>
-                      {d.title}
-                    </option>
-                  ))}
-                </select>
-              )}
-              <SaveIndicator />
-            </div></details>
-          )}
-        </header>
-        {!mounted ? (
-          <p>正在加载…</p>
-        ) : (
+      <main className="mx-auto max-w-6xl px-5 md:px-8 pt-6 pb-24 space-y-16">
+        {!mounted ? null : (
           <>
-            <NextAction />
-            <details className="rounded-2xl border bg-white p-4"><summary className="cursor-pointer text-sm">查看完整计划与已完成行动</summary><div className="mt-4"><ScheduledTasks /></div></details>
-            <details className="rounded-2xl border bg-white p-4"><summary className="cursor-pointer text-sm">查看时间日历</summary>
-            {data ? (
-              <TimeBlockView dateRange={data.dateRange} />
-            ) : (
-              <Button
-                onClick={() => {
-                  const from = new Date();
-                  from.setHours(0, 0, 0, 0);
-                  setData({
-                    dateRange: {
-                      from,
-                      to: new Date(from.getFullYear(), from.getMonth() + 1, 0),
-                    },
-                    metadata: {},
-                  });
-                }}
-              >
-                查看时间规划
-              </Button>
-            )}</details>
+            <div className="space-y-4"><SlipNotice /><NextAction /></div>
+            <section className="space-y-6">
+              <div role="tablist" aria-label="日程视图" className="inline-flex rounded-lg bg-ink/5 p-1 text-sm">
+                {([["list", "列表"], ["gantt", "甘特"]] as const).map(([v, l]) => (
+                  <button key={v} role="tab" aria-selected={view === v} onClick={() => setView(v)}
+                    className={`rounded-md px-3 py-1.5 font-semibold ${view === v ? "bg-white text-ink shadow-sm" : "text-muted-foreground hover:text-ink"}`}>{l}</button>
+                ))}
+              </div>
+              {view === "list" ? <ScheduledTasks /> : <GanttView />}
+            </section>
+            <details className="group/cal">
+              <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-semibold text-muted-foreground hover:text-ink">
+                <CalendarDays size={16} /> 时间日历
+                <ChevronDown size={14} className="transition-transform group-open/cal:rotate-180" />
+              </summary>
+              <div className="mt-6 space-y-4">
+                {data && (
+                  <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                    <input aria-label="开始日期" type="date" value={localDate(data.dateRange.from)}
+                      onChange={(e) => changeDate(e.target.value, true)}
+                      className="rounded-md border border-transparent bg-transparent px-1 py-1 hover:border-ink/20 focus:border-ink focus:outline-none" />
+                    <span>→</span>
+                    <input aria-label="结束日期" type="date" value={localDate(data.dateRange.to)}
+                      onChange={(e) => changeDate(e.target.value, false)}
+                      className="rounded-md border border-transparent bg-transparent px-1 py-1 hover:border-ink/20 focus:border-ink focus:outline-none" />
+                    {datasets.length > 0 && (
+                      <select aria-label="加载示例" defaultValue=""
+                        onChange={(e) => { void loadExample(e.target.value); e.target.value = ""; }}
+                        className="ml-auto rounded-md bg-transparent px-1 py-1 text-sm hover:text-ink">
+                        <option value="">示例…</option>
+                        {datasets.map((d) => <option key={d.id} value={d.filename}>{d.title}</option>)}
+                      </select>
+                    )}
+                    <SaveIndicator />
+                  </div>
+                )}
+                {data ? (
+                  <TimeBlockView dateRange={data.dateRange} />
+                ) : (
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      const from = new Date();
+                      from.setHours(0, 0, 0, 0);
+                      setData({
+                        dateRange: { from, to: new Date(from.getFullYear(), from.getMonth() + 1, 0) },
+                        metadata: {},
+                      });
+                    }}
+                  >
+                    打开本月日历
+                  </Button>
+                )}
+              </div>
+            </details>
           </>
         )}
       </main>

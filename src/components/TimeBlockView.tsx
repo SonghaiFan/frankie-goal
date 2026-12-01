@@ -1,201 +1,272 @@
 "use client";
 
-import { useMemo, useState, useCallback } from "react";
-import { TimeBlock as TimeBlockComponent } from "./TimeBlock";
-import { ViewMode, DateRange, EditableTimeBlock } from "@/types/time";
-import { useMetadata } from "@/lib/store";
+import { useMemo, useState } from "react";
 import {
-  generateTimeBlocks,
-  calculateBlockProgress,
-  areBlocksRelated,
-} from "@/lib/time-utils";
+  eachDayOfInterval,
+  endOfMonth,
+  endOfQuarter,
+  endOfWeek,
+  endOfDay,
+  format,
+  getISOWeek,
+  startOfDay,
+  startOfMonth,
+  startOfQuarter,
+  startOfWeek,
+} from "date-fns";
+import { ChevronRight, Pencil } from "lucide-react";
+import type { DateRange, EditableTimeBlock, TimeBlockContent, ViewMode } from "@/types/time";
+import { useMetadata, useStore, useStoreActions } from "@/lib/store";
 import { generateBlockId } from "@/lib/block-utils";
+import { localDate } from "@/lib/goal-data";
+import { THEME, TagColor } from "@/lib/settings";
 import { cn } from "@/lib/utils";
-import { useTime } from "@/hooks/useTime";
-import { ChevronDown } from "lucide-react";
-import { Button } from "./ui/button";
-import { motion, AnimatePresence } from "framer-motion";
+import { TimeBlockDialog } from "./TimeBlockDialog";
 
-const VIEWS: ViewMode[] = ["season", "month", "week", "day"];
-const VIEW_NAMES = {season:"季度",month:"月",week:"周",day:"日"};
+/**
+ * The calendar as one tree: quarter → month → week → day.
+ * Hierarchy is carried by type size and indentation, not by separate panels.
+ * Only the branch containing today starts open; everything else is one click away.
+ */
 
-interface TimeBlockViewProps {
-  dateRange: DateRange;
+const WEEK = ["日", "一", "二", "三", "四", "五", "六"];
+
+interface Node {
+  level: ViewMode;
+  key: string;
+  start: Date; // full period, for identity and the edit dialog
+  end: Date;
+  days: Date[]; // days of this node inside the visible range
+  children: Node[];
 }
 
-function MasonryGrid({ children }: { children: React.ReactNode }) {
-  return (
-    <div
-      className={cn(
-        "columns-1 sm:columns-2 md:columns-3 lg:columns-4 gap-3",
-        "[&>*]:mb-3 [&>*]:break-inside-avoid-column"
-      )}
-    >
-      {children}
-    </div>
-  );
+function group<T>(items: T[], keyOf: (t: T) => string) {
+  const map = new Map<string, T[]>();
+  for (const item of items) {
+    const k = keyOf(item);
+    map.set(k, [...(map.get(k) ?? []), item]);
+  }
+  return [...map.values()];
 }
+
+function buildTree(range: DateRange): Node[] {
+  const days = eachDayOfInterval({ start: startOfDay(range.from), end: startOfDay(range.to) });
+  return group(days, (d) => format(startOfQuarter(d), "yyyyMMdd")).map((qDays) => ({
+    level: "season" as const,
+    key: `q-${format(startOfQuarter(qDays[0]), "yyyyMMdd")}`,
+    start: startOfQuarter(qDays[0]),
+    end: endOfQuarter(qDays[0]),
+    days: qDays,
+    children: group(qDays, (d) => format(startOfMonth(d), "yyyyMMdd")).map((mDays) => ({
+      level: "month" as const,
+      key: `m-${format(startOfMonth(mDays[0]), "yyyyMMdd")}`,
+      start: startOfMonth(mDays[0]),
+      end: endOfMonth(mDays[0]),
+      days: mDays,
+      // A week that crosses a month boundary appears under both months, each with its own days.
+      children: group(mDays, (d) => format(startOfWeek(d, { weekStartsOn: 1 }), "yyyyMMdd")).map((wDays) => ({
+        level: "week" as const,
+        key: `w-${format(startOfMonth(mDays[0]), "yyyyMM")}-${format(startOfWeek(wDays[0], { weekStartsOn: 1 }), "yyyyMMdd")}`,
+        start: startOfWeek(wDays[0], { weekStartsOn: 1 }),
+        end: endOfWeek(wDays[0], { weekStartsOn: 1 }),
+        days: wDays,
+        children: wDays.map((d) => ({
+          level: "day" as const,
+          key: `d-${format(d, "yyyyMMdd")}`,
+          start: startOfDay(d),
+          end: endOfDay(d),
+          days: [d],
+          children: [],
+        })),
+      })),
+    })),
+  }));
+}
+
+function label(node: Node) {
+  const d = node.days[0];
+  switch (node.level) {
+    case "season":
+      return `${format(node.start, "yyyy")} Q${Math.floor(node.start.getMonth() / 3) + 1}`;
+    case "month":
+      return `${node.start.getMonth() + 1}月`;
+    case "week":
+      return `第 ${getISOWeek(node.start)} 周`;
+    case "day":
+      return `${d.getDate()}`;
+  }
+}
+
+function emptyContent(id: string): TimeBlockContent {
+  return { id, title: "", notes: "", tags: [], status: "todo", createdAt: new Date(), updatedAt: new Date() };
+}
+
+const STYLE: Record<ViewMode, { row: string; label: string; indent: string }> = {
+  season: { row: "py-2", label: "text-2xl font-extrabold tracking-tight", indent: "" },
+  month: { row: "py-2", label: "text-lg font-bold", indent: "ml-2 pl-5" },
+  week: { row: "py-1.5", label: "text-sm font-semibold", indent: "ml-1 pl-5" },
+  day: { row: "py-1", label: "text-sm tabular-nums", indent: "ml-1 pl-5" },
+};
 
 export function TimeBlockView({ dateRange }: TimeBlockViewProps) {
   const metadata = useMetadata();
-  const views = VIEWS;
-  const [hoveredBlockId, setHoveredBlockId] = useState<string | null>(null);
-  const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null);
-  const [collapsedViews, setCollapsedViews] = useState<ViewMode[]>([]);
-  const currentTime = useTime();
+  const tasks = useStore((s) => s.tasks);
+  const plans = useStore((s) => s.plans);
+  const toggleTask = useStore((s) => s.toggleTask);
+  const { updateBlockMetadata } = useStoreActions();
+  const tree = useMemo(() => buildTree(dateRange), [dateRange]);
+  const today = startOfDay(new Date()).getTime();
 
-  const toggleView = useCallback((view: ViewMode) => {
-    setCollapsedViews((prev) =>
-      prev.includes(view) ? prev.filter((v) => v !== view) : [...prev, view]
-    );
-  }, []);
-
-  const blocks = useMemo(() => {
-    return views.map((view) => ({
-      view,
-      blocks: generateTimeBlocks({
-        start: dateRange.from,
-        end: dateRange.to,
-        view,
-      }).map((block) => {
-        const blockId = generateBlockId({
-          level: view,
-          date: block.date,
-          indices: {
-            seasonIndex: block.seasonIndex,
-            monthIndex: block.monthIndex,
-            weekIndex: block.weekIndex,
-            dayIndex: block.dayIndex,
-          },
-        });
-
-        const storedMetadata = metadata[blockId];
-
-        if (storedMetadata) {
-          return {
-            ...block,
-            id: blockId,
-            content: storedMetadata,
-          } as EditableTimeBlock;
+  // Open the branch that contains today; otherwise the first branch.
+  const [open, setOpen] = useState<Set<string>>(() => {
+    const keys = new Set<string>();
+    const walk = (nodes: Node[]): boolean => {
+      for (const n of nodes) {
+        if (n.days.some((d) => d.getTime() === today) && (walk(n.children) || true)) {
+          keys.add(n.key);
+          return true;
         }
+      }
+      return false;
+    };
+    if (!walk(tree) && tree[0]) {
+      keys.add(tree[0].key);
+      if (tree[0].children[0]) keys.add(tree[0].children[0].key);
+    }
+    return keys;
+  });
+  const [editing, setEditing] = useState<EditableTimeBlock | null>(null);
 
-        return {
-          ...block,
-          id: blockId,
-          content: {
-            id: blockId,
-            title: "",
-            notes: "",
-            tags: [],
-            status: "todo",
-            createdAt: new Date(),
-            updatedAt: new Date(),
-          },
-        } as EditableTimeBlock;
-      }),
-    }));
-  }, [dateRange, views, metadata]);
+  const toggle = (key: string) =>
+    setOpen((s) => {
+      const next = new Set(s);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
 
-  const relatedBlocks = useMemo(() => {
-    const targetBlockId = selectedBlockId || hoveredBlockId;
-    if (!targetBlockId) return [];
+  function blockOf(node: Node): EditableTimeBlock {
+    const id = generateBlockId({ level: node.level, date: node.start, indices: {} });
+    return {
+      id,
+      date: node.start,
+      startDateTime: node.start,
+      endDateTime: node.end,
+      label: label(node),
+      seasonIndex: Math.floor(node.start.getMonth() / 3),
+      monthIndex: node.start.getMonth(),
+      content: metadata[id] ?? emptyContent(id),
+    };
+  }
 
-    const targetBlock = blocks
-      .flatMap(({ blocks }) => blocks)
-      .find((block) => block.id === targetBlockId);
+  function stepTitle(planId: string, stepId: string) {
+    return plans.find((p) => p.id === planId)?.phases.flatMap((p) => p.steps).find((s) => s.id === stepId)?.title;
+  }
 
-    if (!targetBlock) return [];
+  function render(node: Node) {
+    const block = blockOf(node);
+    const content = metadata[block.id];
+    const dates = new Set(node.days.map(localDate));
+    const inside = tasks.filter((t) => dates.has(t.date));
+    const done = inside.filter((t) => t.done).length;
+    const isNow = node.start.getTime() <= Date.now() && Date.now() <= node.end.getTime();
+    const isPast = node.end.getTime() < today;
+    const isOpen = open.has(node.key);
+    const hasChildren = node.children.length > 0;
+    const tag = content?.tags[0]?.split(":")[0] as TagColor | undefined;
+    const s = STYLE[node.level];
+    const d = node.days[0];
+    const range =
+      node.level === "week"
+        ? `${format(node.days[0], "M/d")}–${format(node.days[node.days.length - 1], "M/d")}`
+        : node.level === "day"
+          ? `周${WEEK[d.getDay()]}`
+          : "";
 
-    return blocks
-      .flatMap(({ blocks }) => blocks)
-      .filter(
-        (block) =>
-          block.id !== targetBlockId && areBlocksRelated(targetBlock, block)
-      )
-      .map((block) => block.id);
-  }, [blocks, hoveredBlockId, selectedBlockId]);
+    return (
+      <li key={node.key} className={cn(s.indent, node.level !== "season" && "border-l border-ink/10")}>
+        <div
+          className={cn(
+            "group flex items-baseline gap-3 rounded-lg -mx-2 px-2 hover:bg-white/70",
+            s.row,
+            isPast && !isNow && "opacity-45",
+          )}
+        >
+          <button
+            type="button"
+            onClick={() => (hasChildren ? toggle(node.key) : setEditing(block))}
+            aria-expanded={hasChildren ? isOpen : undefined}
+            className="flex min-w-0 flex-1 items-baseline gap-3 text-left"
+          >
+            {hasChildren && (
+              <ChevronRight
+                size={14}
+                aria-hidden="true"
+                className={cn("shrink-0 self-center text-muted-foreground transition-transform", isOpen && "rotate-90")}
+              />
+            )}
+            <span className={cn(s.label, isNow && "text-paddle")}>{label(node)}</span>
+            {range && <span className={cn("shrink-0 text-xs tabular-nums", isNow ? "font-semibold text-paddle" : "text-muted-foreground")}>{isNow && node.level === "day" ? "今天" : range}</span>}
+            {tag && <span aria-hidden="true" className={cn("h-2 w-2 shrink-0 self-center rounded-full", THEME.tags.colors[tag]?.bg, THEME.tags.colors[tag]?.border, "border")} />}
+            {content?.title && <span className="min-w-0 truncate text-sm text-ink/80">{content.title}</span>}
+            {content?.notes && !content.title && <span className="truncate text-sm text-muted-foreground">{content.notes.split("\n")[0]}</span>}
+          </button>
+          {inside.length > 0 && (
+            <span className="shrink-0 text-xs tabular-nums text-muted-foreground" title={`${done}/${inside.length} 已完成`}>
+              {done}/{inside.length}
+            </span>
+          )}
+          <button
+            type="button"
+            aria-label={`编辑 ${label(node)}`}
+            title="写点什么"
+            onClick={() => setEditing(block)}
+            className="shrink-0 self-center rounded p-1 text-muted-foreground opacity-0 hover:text-ink group-hover:opacity-100 focus:opacity-100"
+          >
+            <Pencil size={13} />
+          </button>
+        </div>
+
+        {node.level === "day" && inside.length > 0 && (
+          <ul className="mb-1 ml-1 space-y-0.5 pl-4">
+            {inside.map((t) => {
+              const title = t.title || stepTitle(t.planId, t.stepId) || "未命名行动";
+              return (
+                <li key={t.id}>
+                  <label className="flex cursor-pointer items-center gap-2 text-xs">
+                    <input type="checkbox" checked={t.done} disabled={t.skipped} onChange={() => toggleTask(t.id)} className="h-3 w-3 accent-[#D7282F]" aria-label={`完成 ${title}`} />
+                    <span className={t.done || t.skipped ? "text-muted-foreground line-through" : ""}>{t.kind === "occurrence" ? "↻ " : t.kind === "milestone" ? "◆ " : ""}{title}</span>
+                    {t.minutes ? <span className="tabular-nums text-muted-foreground">{t.minutes}′</span> : null}
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+
+        {hasChildren && isOpen && <ul className="pb-1">{node.children.map(render)}</ul>}
+      </li>
+    );
+  }
 
   return (
-    <div className="space-y-8">
-      {blocks.map(({ view, blocks }) => {
-        const isCollapsed = collapsedViews.includes(view);
-
-        return (
-          <motion.section
-            key={VIEW_NAMES[view]}
-            className={cn(
-              "rounded-xl border shadow-sm bg-card overflow-hidden will-change-[height]",
-              "transition-colors duration-200",
-              isCollapsed ? "border-muted/40" : "border-border"
-            )}
-            initial={false}
-            layout
-          >
-            <Button
-              variant="ghost"
-              className={cn(
-                "w-full flex items-center justify-between px-6 h-14",
-                "hover:bg-accent/50 active:bg-accent/70",
-                "border-b border-border/50",
-                isCollapsed && "border-transparent"
-              )}
-              onClick={() => toggleView(view)}
-            >
-              <div className="flex items-center gap-4">
-                <h2 className="text-lg font-semibold capitalize tracking-tight">
-                  {VIEW_NAMES[view]}
-                </h2>
-                <div className="flex items-center gap-3 text-xs">
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full bg-muted-foreground/30" />
-                    <span className="text-muted-foreground font-medium">
-                      共
-                    </span>
-                    <span className="font-semibold text-foreground">
-                      {blocks.length}
-                    </span>
-                  </span>
-                </div>
-              </div>
-              <ChevronDown
-                className={cn(
-                  "h-5 w-5 text-muted-foreground transition-transform duration-200",
-                  !isCollapsed && "rotate-180"
-                )}
-              />
-            </Button>
-
-            <AnimatePresence initial={false}>
-              {!isCollapsed && (
-                <motion.div
-                  initial={{ height: 0, opacity: 0 }}
-                  animate={{ height: "auto", opacity: 1 }}
-                  exit={{ height: 0, opacity: 0 }}
-                  transition={{ duration: 0.2, ease: "easeInOut" }}
-                  className="overflow-hidden"
-                >
-                  <div className="p-6 pt-3">
-                    <MasonryGrid>
-                      {blocks.map((block) => (
-                        <TimeBlockComponent
-                          key={block.id}
-                          block={block}
-                          view={view}
-                          progress={calculateBlockProgress(block, currentTime)}
-                          relatedBlocks={relatedBlocks}
-                          onHover={setHoveredBlockId}
-                          onSelect={setSelectedBlockId}
-                          selectedBlockId={selectedBlockId}
-                        />
-                      ))}
-                    </MasonryGrid>
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </motion.section>
-        );
-      })}
-    </div>
+    <>
+      <ul className="space-y-4">{tree.map(render)}</ul>
+      {editing && (
+        <TimeBlockDialog
+          key={editing.id}
+          block={editing}
+          open
+          onOpenChange={(o) => !o && setEditing(null)}
+          onSave={(edited) =>
+            updateBlockMetadata(edited.id, { ...edited.content, updatedAt: new Date() })
+          }
+        />
+      )}
+    </>
   );
+}
+
+interface TimeBlockViewProps {
+  dateRange: DateRange;
 }

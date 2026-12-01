@@ -1,6 +1,7 @@
 import { pendingSources, resolveDecomposition } from "./decomposition.ts";
 import type { PlanResponse, PlanningHorizon, RemainingWork } from "../features/goals/types";
 import type { ScheduledTask } from "./goal-data";
+import { stepKind } from "./scheduler.ts";
 import { localDate, parseLocalDate } from "./goal-data.ts";
 export type DailySettings = NonNullable<PlanResponse["planning"]>;
 export interface ActionOutline {
@@ -112,12 +113,14 @@ export function remainingStepIds(
 ): string[] {
   return plan.phases.flatMap((phase) =>
     phase.steps
+      // Habits and milestones are scheduled by rule / date, never by the AI planner.
+      .filter((step) => stepKind(step, phase) === "once")
       .filter((step) => {
         const related = tasks.filter(
           (t) => t.planId === plan.id && t.stepId === step.id,
         );
         return (
-          plan.horizon?.remainingWork.some((w) => w.stepId === step.id) || phase.isRecurring || !related.length || !related.every((t) => t.done)
+          plan.horizon?.remainingWork.some((w) => w.stepId === step.id) || !related.length || !related.every((t) => t.done)
         );
       })
       .map((s) => s.id),
@@ -130,7 +133,9 @@ export function occupiedMinutes(
 ): Record<string, number> {
   const result: Record<string, number> = {};
   for (const task of tasks) {
-    if (task.planId === planId && !task.done) continue;
+    // The current goal's unfinished sessions are about to be replaced; its habit runs and milestones stay.
+    if (task.skipped) continue;
+    if (task.planId === planId && !task.done && !task.seriesId && task.kind !== "milestone") continue;
     result[task.date] =
       (result[task.date] || 0) + taskMinutes(task, plans).minutes;
   }

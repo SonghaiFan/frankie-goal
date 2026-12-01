@@ -21,6 +21,34 @@ export interface PlanStep {
   difficulty: Difficulty;
   type: TaskType;
   isBreakable: boolean; // True if this task can be further decomposed into a sub-protocol
+  /** How this leaf reaches the calendar. Absent = derived (see stepKind). */
+  kind?: WorkKind;
+  /** Habit rule; required before a habit can be scheduled. */
+  recurrence?: Recurrence;
+  /** Fixed date for a milestone, YYYY-MM-DD. */
+  milestoneDate?: string;
+}
+
+/** once: finish it (one or more sessions) · habit: repeat by rule until done N times · milestone: a fixed date. */
+export type WorkKind = "once" | "habit" | "milestone";
+
+export interface Recurrence {
+  every: "day" | "week";
+  /** Every N days / weeks. Default 1. */
+  interval?: number;
+  /** For weekly rules without fixed weekdays: how many times per week. */
+  timesPerPeriod?: number;
+  /** Fixed weekdays, 0 = Sunday. */
+  weekdays?: number[];
+  /** Minutes per occurrence. */
+  minutes: number;
+  start: string;
+  /** End by date… */
+  until?: string;
+  /** …or by total count. One of until / count is required (habits must be completed in full). */
+  count?: number;
+  /** The original wording, e.g. "每周三次". */
+  source?: string;
 }
 
 export interface PlanPhase {

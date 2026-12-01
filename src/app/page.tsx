@@ -1,7 +1,7 @@
 "use client";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
+import { Loader2, Plus, Sparkles } from "lucide-react";
 import dynamic from "next/dynamic";
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useStore } from "@/lib/store";
 import { localDate } from "@/lib/goal-data";
@@ -14,14 +14,20 @@ import {
 } from "@/features/goals/types";
 import { AppNavigation } from "@/components/AppNavigation";
 import { NextAction } from "@/components/NextAction";
+import { GoalTree, GoalTrail, ancestorsOf } from "@/components/GoalTree";
+import { StepSchedule } from "@/components/StepSchedule";
+import { SlipNotice } from "@/components/SlipNotice";
+import { nextAction } from "@/lib/next-action";
 import { DailyPlanBuilder } from "@/components/DailyPlanBuilder";
-import { DataControls } from "@/components/DataControls";
 import { Button } from "@/components/ui/button";
-import { PaddleMark } from "@/components/Paddle";
 import { toast } from "sonner";
+const PlanExport = dynamic(
+  () => import("@/features/goals/components/PlanDisplay").then((m) => m.PlanExport),
+  { ssr: false, loading: () => null },
+);
 const PlanDisplay = dynamic(
   () => import("@/features/goals/components/PlanDisplay"),
-  { ssr: false, loading: () => <p>正在加载目标…</p> },
+  { ssr: false, loading: () => null },
 );
 function Goals() {
   const plans = useStore((s) => s.plans),
@@ -30,16 +36,27 @@ function Goals() {
     setLanguage = useStore((s) => s.setLanguage),
     addPlan = useStore((s) => s.addPlan),
     deletePlan = useStore((s) => s.deletePlan),
-    schedule = useStore((s) => s.scheduleTask);
+    restore = useStore((s) => s.restore);
   const [mounted, setMounted] = useState(false),
     [activeId, setActiveId] = useState<string | null>(null),
     [draft, setDraft] = useState(""),
     [loading, setLoading] = useState(false),
     [partial, setPartial] = useState<PlanResponse | null>(null),
     [error, setError] = useState(""),
-    [date, setDate] = useState(localDate(new Date())),
     [decomposing, setDecomposing] = useState<string | null>(null);
   const params = useSearchParams();
+  // Direction of travel through the goal tree, for the dig-in / climb-out motion.
+  const [drill, setDrill] = useState<"down" | "up" | null>(null);
+  const prevId = useRef<string | null>(null);
+  useEffect(() => {
+    const prev = prevId.current;
+    prevId.current = activeId;
+    if (!prev || !activeId) return setDrill(null);
+    const depth = (id: string) => ancestorsOf(plans, id).length;
+    const d = depth(activeId) - depth(prev);
+    setDrill(d > 0 ? "down" : d < 0 ? "up" : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeId]);
   useEffect(() => {
     setMounted(true);
   }, []);
@@ -91,7 +108,7 @@ function Goals() {
     addPlan({
       id,
       goal: draft.trim(),
-      summary: "手动创建的目标，可添加行动并安排日期。",
+      summary: "",
       motivationalQuote: "",
       createdAt: Date.now(),
       phases: [
@@ -110,8 +127,12 @@ function Goals() {
   }
   function addStep(form: FormData) {
     if (!saved) return;
-    const title = String(form.get("title") || "").trim();
-    if (!title) return;
+    const raw = String(form.get("title") || "").trim();
+    if (!raw) return;
+    // "跑步 30分钟" / "写提纲 1小时" → title + duration, so no separate field is needed
+    const m = raw.match(/^(.*?)[\s,，·]*(\d+(?:\.\d+)?\s*(?:分钟|min|小时|h))$/i);
+    const title = (m?.[1] || raw).trim() || raw;
+    if (m && !form.get("duration")) form.set("duration", m[2]);
     const step: PlanStep = {
       id: crypto.randomUUID(),
       title,
@@ -140,317 +161,172 @@ function Goals() {
       ),
     });
   }
-  if (!mounted) return <p className="p-8">正在加载…</p>;
+  if (!mounted) return null;
+  const steps = saved?.phases.flatMap((p) => p.steps) ?? [];
+  const parent = saved?.parentId ? plans.find((p) => p.id === saved.parentId) : undefined;
   return (
     <>
       <AppNavigation />
-      <main className="goal-workspace min-h-screen bg-paper text-ink">
-        <div className="max-w-7xl mx-auto p-5 md:p-8">
-          <div className="flex flex-wrap justify-between items-end gap-4 mb-8">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground mb-3">
-                Goals → Actions → <span className="text-paddle">啪</span>
-              </p>
-              <h1 className="text-3xl md:text-5xl font-extrabold tracking-tight leading-[1.1]">
-                把想做的事，<br className="hidden md:block" />
-                <span className="text-paddle">拍板</span>成每天的行动。
-              </h1>
-              <p className="mt-3 text-sm text-muted-foreground">板子是用来拍板的，不是用来拍你的。大多数时候。</p>
-            </div>
-            <DataControls />
-          </div>
-          {mounted && tasks.length > 0 && <div className="mb-8"><NextAction /></div>}
-          <div className="grid lg:grid-cols-[240px_minmax(0,1fr)] gap-8">
-            <aside className="space-y-4">
-              <Button
-                disabled={loading}
-                variant="outline"
-                className="w-full h-11"
-                onClick={() => {
-                  setActiveId(null);
-                  setError("");
-                }}
+      <main className="goal-workspace min-h-screen text-ink">
+        <div className="mx-auto max-w-6xl px-5 md:px-8 pt-6 pb-24 grid lg:grid-cols-[200px_minmax(0,1fr)] gap-x-16 gap-y-8">
+          <aside aria-label="目标" className="lg:sticky lg:top-24 self-start">
+            <button
+              disabled={loading}
+              onClick={() => { setActiveId(null); setError(""); }}
+              className={`mb-2 flex items-center gap-2 whitespace-nowrap rounded-lg py-2 text-sm font-semibold ${!activeId ? "text-paddle" : "text-muted-foreground hover:text-ink"}`}
+            >
+              <Plus size={16} strokeWidth={2.5} /> 新目标
+            </button>
+            <GoalTree
+              plans={plans}
+              activeId={activeId}
+              disabled={loading}
+              onSelect={(id) => { setActiveId(id); setError(""); }}
+              onDelete={(p) => {
+                const removed = deletePlan(p.id);
+                if (removed.plans.some((r) => r.id === activeId)) setActiveId(null);
+                const extra = removed.plans.length - 1;
+                toast(`已删除「${p.goal}」${extra ? `和 ${extra} 个子拆解` : ""}`, {
+                  action: { label: "撤销", onClick: () => restore(removed) },
+                });
+              }}
+            />
+          </aside>
+
+          <section className="min-w-0">
+            {!plan && <div className="mb-16 space-y-4 empty:hidden empty:mb-0"><SlipNotice />{nextAction(tasks, localDate(new Date())) && <NextAction />}</div>}
+
+            {!plan && (
+              <form
+                onSubmit={(e) => { e.preventDefault(); void generate(); }}
+                className="max-w-3xl"
               >
-                ＋ 新目标
-              </Button>
-              <label className="flex justify-between items-center text-xs">
-                拆解语言
-                <select
-                  value={language}
-                  onChange={(e) => setLanguage(e.target.value as "zh" | "en")}
-                  className="border rounded p-1 bg-transparent"
-                >
-                  <option value="zh">中文</option>
-                  <option value="en">English</option>
-                </select>
-              </label>
-              <h2 className="text-xs font-semibold uppercase tracking-widest text-muted-foreground pt-3">
-                目标归档 · {plans.length}
-              </h2>
-              {plans.length === 0 && (
-                <p className="text-xs text-muted-foreground">还没有目标。板子闲得发慌。</p>
-              )}
-              <div className="flex lg:flex-col gap-2 overflow-auto">
-                {plans.map((p) => (
-                  <div
-                    key={p.id}
-                    className={`relative flex min-w-[170px] lg:min-w-0 rounded-xl border transition-colors ${activeId === p.id ? "border-ink/15 bg-white shadow-sm before:absolute before:left-0 before:top-2 before:bottom-2 before:w-[3px] before:rounded-full before:bg-paddle" : "border-transparent hover:bg-white/60"}`}
-                  >
-                    <button
-                      disabled={loading}
-                      className="text-left flex-1 px-3 py-3 text-sm break-words"
-                      onClick={() => {
-                        setActiveId(p.id);
-                        setError("");
-                      }}
-                    >
-                      {p.parentId ? "↳ " : ""}
-                      {p.goal}
-                    </button>
-                    <button
-                      disabled={loading}
-                      aria-label={`删除目标 ${p.goal}`}
-                      className="px-2 text-muted-foreground hover:text-paddle"
-                      onClick={() => {
-                        if (window.confirm("删除此目标及关联日程？")) {
-                          deletePlan(p.id);
-                          if (p.id === activeId) setActiveId(null);
-                        }
-                      }}
-                    >
-                      ×
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </aside>
-            <section className="min-w-0 space-y-6">
-              {!plan && (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    void generate();
+                <label htmlFor="goal" className="block text-3xl md:text-5xl font-extrabold tracking-tight leading-[1.1]">
+                  下一个目标，<span className="text-paddle">拍板</span>吧。
+                </label>
+                <textarea
+                  id="goal"
+                  autoFocus
+                  maxLength={5000}
+                  rows={2}
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      void generate();
+                    }
                   }}
-                  className="paddle-card rounded-2xl bg-white border p-6 pl-8 md:p-8 md:pl-10 space-y-5"
-                >
-                  <div className="flex items-start justify-between gap-4">
-                    <div>
-                      <label htmlFor="goal" className="block text-xl font-bold">
-                        你的下一个目标是什么？
-                      </label>
-                      <p className="mt-1 text-sm text-muted-foreground">写一句话就行。拆成能开始的小行动，是我们的事。</p>
-                    </div>
-                    {tasks.length === 0 && <PaddleMark size={64} className="hidden sm:block shrink-0 -mt-2" />}
+                  placeholder="三个月内完成作品集，每周五小时"
+                  className="mt-8 w-full resize-none border-0 border-b-2 border-ink/15 bg-transparent pb-3 text-xl md:text-2xl font-medium placeholder:text-ink/25 focus:border-ink focus:outline-none focus:ring-0"
+                  required
+                  disabled={loading}
+                />
+                <div className={`mt-5 flex flex-wrap items-center gap-3 transition-opacity ${draft.trim() || loading ? "opacity-100" : "opacity-0 pointer-events-none"}`}>
+                  <Button variant="paddle" size="lg" disabled={loading || !draft.trim()} type="submit">
+                    {loading ? <Loader2 className="animate-spin" /> : <Sparkles />}
+                    {loading ? "拆解中" : "AI 拆解"}
+                  </Button>
+                  <Button variant="ghost" size="lg" type="button" disabled={loading || !draft.trim()} onClick={manual}>
+                    手动创建
+                  </Button>
+                  <button
+                    type="button"
+                    title="AI 拆解所用语言"
+                    aria-label={`拆解语言：${language === "zh" ? "中文" : "English"}`}
+                    onClick={() => setLanguage(language === "zh" ? "en" : "zh")}
+                    className="ml-auto rounded-md px-2 py-1 text-xs font-semibold text-muted-foreground hover:text-ink"
+                  >
+                    <span className={language === "zh" ? "text-ink" : ""}>中</span>
+                    <span className="mx-1 opacity-40">/</span>
+                    <span className={language === "en" ? "text-ink" : ""}>EN</span>
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {error && (
+              <p role="alert" className="mt-6 text-sm font-medium text-paddle-dark">{error}</p>
+            )}
+
+            {plan && (
+              <article key={plan.id ?? "draft"} className={`space-y-12 ${drill === "down" ? "drill-down" : drill === "up" ? "drill-up" : "animate-fade-in"}`}>
+                <header className="space-y-3">
+                  {saved && <GoalTrail plans={plans} id={saved.id} disabled={loading} onSelect={setActiveId} />}
+                  <div className="group flex items-start gap-4">
+                    <h1 className="flex-1 text-3xl md:text-5xl font-extrabold tracking-tight leading-[1.1]">{plan.goal}</h1>
+                    {saved && !loading && saved.phases.some((p) => p.steps.length) && (
+                      <div className="mt-2 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100"><PlanExport plan={saved} language={language} /></div>
+                    )}
                   </div>
-                  <textarea
-                    id="goal"
-                    maxLength={5000}
-                    value={draft}
-                    onChange={(e) => setDraft(e.target.value)}
-                    placeholder="例如：三个月内完成作品集，每周可以投入五小时"
-                    className="w-full min-h-32 rounded-xl border border-ink/20 bg-paper/40 p-4 text-base focus:outline-none focus:border-ink focus:ring-2 focus:ring-paddle/30"
-                    required
-                    disabled={loading}
-                  />
-                  <div className="flex flex-wrap gap-3">
-                    <Button variant="paddle" size="lg" disabled={loading || !draft.trim()} type="submit">
-                      {loading ? "正在拆解…板子已就位" : "AI 拆解目标"}
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="lg"
-                      type="button"
-                      disabled={loading || !draft.trim()}
-                      onClick={manual}
-                    >
-                      手动创建
-                    </Button>
-                    <Link
-                      href="/plan"
-                      className="text-sm self-center underline underline-offset-4"
-                    >
-                      直接规划时间
-                    </Link>
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    AI 拆解需要配置 OpenRouter；也可手动创建目标和行动。
-                  </p>
-                </form>
-              )}
-              {error && (
-                <p
-                  role="alert"
-                  className="p-4 border border-paddle/30 bg-paddle-soft rounded-xl text-sm text-paddle-dark"
-                >
-                  {error}
-                </p>
-              )}
-              {plan && (
-                <>
-                  {saved?.parentId && (
-                    <button
-                      disabled={loading}
-                      className="text-sm underline"
-                      onClick={() => setActiveId(saved.parentId!)}
-                    >
-                      ← 返回上层目标
-                    </button>
+                  {saved?.parentId && !loading && !saved.parentStepId && (
+                    <select aria-label="关联上层步骤" value=""
+                      onChange={(e) => addPlan({ ...saved, parentStepId: e.target.value || undefined })}
+                      className="rounded-lg border border-dashed border-ink/30 bg-transparent px-2 py-1 text-sm">
+                      <option value="">关联到上层的哪一步？</option>
+                      {parent?.phases.flatMap((p) => p.steps).map((step) => (
+                        <option key={step.id} value={step.id} disabled={plans.some((p) => p.id !== saved.id && p.parentId === saved.parentId && p.parentStepId === step.id)}>{step.title}</option>
+                      ))}
+                    </select>
                   )}
-                  {saved?.parentId && !loading && (
-                    <label className="block text-sm space-y-2">
-                      这份子拆解对应的上层步骤
-                      <select aria-label="关联上层步骤" value={saved.parentStepId || ""}
-                        onChange={(e) => addPlan({ ...saved, parentStepId: e.target.value || undefined })}
-                        className="block w-full rounded-lg border bg-white p-2">
-                        <option value="">请选择，关联后上层计划才能复用</option>
-                        {plans.find((p) => p.id === saved.parentId)?.phases.flatMap((p) => p.steps).map((step) => (
-                          <option key={step.id} value={step.id} disabled={plans.some((p) => p.id !== saved.id && p.parentId === saved.parentId && p.parentStepId === step.id)}>{step.title}</option>
-                        ))}
-                      </select>
-                    </label>
-                  )}
-                  <h2 className="text-3xl md:text-4xl font-extrabold tracking-tight">{plan.goal}</h2>
-                  {!loading && saved && (
-                    <DailyPlanBuilder key={saved.id} plan={saved} />
-                  )}
-                  <PlanDisplay
-                    plan={plan}
-                    language={language}
-                    isStreaming={loading}
-                    isDecomposing={Boolean(decomposing)}
-                    decomposingTask={decomposing}
-                    onBreakdown={(stepId) => {
-                      const step = saved?.phases
-                        .flatMap((p) => p.steps)
-                        .find((s) => s.id === stepId);
-                      const child = plans.find((p) => p.parentId === saved?.id && p.parentStepId === stepId);
-                      if (child && !loading) setActiveId(child.id);
-                      else if (step && !loading) void generate(step);
-                    }}
-                  />
-                  {!loading && saved && (
-                    <>
-                      <details className="rounded-2xl border bg-white p-5 space-y-4">
-                        <summary className="text-sm cursor-pointer text-muted-foreground">
-                          手动安排单个原始步骤
-                        </summary>
-                        <div className="flex flex-wrap justify-between gap-3">
-                          <h3 className="font-semibold">安排到日程</h3>
-                          <label className="text-sm flex gap-2 items-center">
-                            计划日期
-                            <input
-                              aria-label="计划日期"
-                              type="date"
-                              value={date}
-                              onChange={(e) => setDate(e.target.value)}
-                              className="border rounded px-2 py-1 bg-transparent"
-                            />
-                          </label>
-                        </div>
-                        {saved.phases
-                          .flatMap((p) => p.steps)
-                          .map((step) => {
-                            const scheduled = tasks.find(
-                              (t) =>
-                                t.planId === saved.id && t.stepId === step.id,
-                            );
-                            const hasDailyActions = tasks.some(
-                              (t) =>
-                                t.planId === saved.id &&
-                                t.stepId === step.id &&
-                                t.batchId,
-                            );
-                            return (
-                              <div
-                                key={step.id}
-                                className="flex flex-wrap justify-between items-center gap-3 border-t pt-3"
-                              >
-                                <div className="text-sm flex-1 min-w-40">
-                                  <p>{step.title}</p>
-                                  <p className="text-xs text-muted-foreground">
-                                    {step.estimatedDuration}
-                                    {scheduled
-                                      ? ` · ${scheduled.date} ${scheduled.done ? "已完成" : "已安排"}`
-                                      : ""}
-                                  </p>
-                                </div>
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  disabled={hasDailyActions}
-                                  onClick={() => {
-                                    try {
-                                      schedule(saved.id, step.id, date);
-                                      toast.success("已加入日程");
-                                    } catch (e) {
-                                      toast.error((e as Error).message);
-                                    }
-                                  }}
-                                >
-                                  {hasDailyActions
-                                    ? "已生成每日行动"
-                                    : scheduled
-                                      ? "调整日期"
-                                      : "加入日程"}
-                                </Button>
-                              </div>
-                            );
-                          })}
-                        <Link
-                          href="/plan"
-                          className="inline-block text-sm underline"
-                        >
-                          查看时间规划 →
-                        </Link>
-                      </details>
-                      <form
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          addStep(new FormData(e.currentTarget));
-                          e.currentTarget.reset();
-                        }}
-                        className="rounded-2xl border border-dashed border-ink/25 p-5 space-y-3"
-                      >
-                        <h3 className="font-bold">添加行动</h3>
-                        <div className="flex flex-wrap gap-3">
-                          <input
-                            aria-label="行动名称"
-                            name="title"
-                            required
-                            placeholder="行动名称"
-                            className="flex-1 min-w-40 p-2 border rounded bg-white/60"
-                          />
-                          <input
-                            aria-label="预计用时"
-                            name="duration"
-                            placeholder="预计用时，如 45 分钟"
-                            className="p-2 border rounded bg-white/60"
-                          />
-                        </div>
-                        <textarea
-                          aria-label="行动说明"
-                          name="description"
-                          placeholder="行动说明（选填）"
-                          className="w-full p-2 border rounded bg-white/60"
-                        />
-                        <Button type="submit" variant="outline">
-                          添加行动
-                        </Button>
-                      </form>
-                    </>
-                  )}
-                </>
-              )}
-            </section>
-          </div>
+                </header>
+
+                <PlanDisplay
+                  plan={plan}
+                  language={language}
+                  isStreaming={loading}
+                  isDecomposing={Boolean(decomposing)}
+                  decomposingTask={decomposing}
+                  childOf={(stepId) => {
+                    const child = plans.find((p) => p.parentId === saved?.id && p.parentStepId === stepId);
+                    if (!child) return undefined;
+                    const ids = child.phases.flatMap((p) => p.steps.map((s) => s.id));
+                    return { steps: ids.length, done: ids.filter((id) => tasks.some((t) => t.planId === child.id && t.stepId === id && t.done)).length };
+                  }}
+                  stepAction={(step) => {
+                    if (!saved || loading) return null;
+                    const phase = saved.phases.find((p) => p.steps.some((s) => s.id === step.id));
+                    return phase ? <StepSchedule plan={saved} phase={phase} step={step} /> : null;
+                  }}
+                  onBreakdown={(stepId) => {
+                    const step = steps.find((s) => s.id === stepId);
+                    const child = plans.find((p) => p.parentId === saved?.id && p.parentStepId === stepId);
+                    if (child && !loading) setActiveId(child.id);
+                    else if (step && !loading) void generate(step);
+                  }}
+                />
+
+                {!loading && saved && (
+                  <form
+                    onSubmit={(e) => { e.preventDefault(); addStep(new FormData(e.currentTarget)); e.currentTarget.reset(); }}
+                    className="-mt-10 flex items-center gap-3 border-b border-ink/10 focus-within:border-ink"
+                  >
+                    <Plus size={18} className="text-muted-foreground shrink-0" />
+                    <input
+                      aria-label="添加行动"
+                      name="title"
+                      required
+                      autoComplete="off"
+                      placeholder={steps.length ? "再加一个行动，如「跑步 30分钟」" : "第一个行动，如「列出作品清单 30分钟」"}
+                      className="flex-1 bg-transparent py-3 text-base placeholder:text-ink/30 focus:outline-none"
+                    />
+                    <span className="hidden sm:block text-xs text-muted-foreground">↵</span>
+                  </form>
+                )}
+
+                {!loading && saved && <DailyPlanBuilder key={saved.id} plan={saved} />}
+              </article>
+            )}
+          </section>
         </div>
       </main>
     </>
   );
 }
+
 export default function Page() {
   return (
-    <Suspense fallback={<p>正在加载…</p>}>
+    <Suspense fallback={null}>
       <Goals />
     </Suspense>
   );

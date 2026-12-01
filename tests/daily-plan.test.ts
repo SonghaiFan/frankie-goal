@@ -120,13 +120,18 @@ test("completed source steps are retained and excluded from new work", () => {
   assert.equal(draft.actions[0].date, "2026-11-02");
   assert.throws(() => buildDailyDraft(plan, actions, settings, tasks, [plan]));
 });
-test("recurring occurrences cannot be scheduled earlier than their anchors", () => {
+test("habit steps are left to their rule and never planned by the AI", () => {
+  const habit = { ...plan, phases: [{ ...plan.phases[0], isRecurring: true }] };
+  assert.deepEqual(remainingStepIds(habit, []), []);
+  const mixed = { ...plan, phases: [plan.phases[0], { ...plan.phases[0], id: "loop", isRecurring: true, steps: [{ ...plan.phases[0].steps[0], id: "h" }] }] };
+  assert.deepEqual(remainingStepIds(mixed, []), ["s1", "s2"]);
+});
+test("earliest dates are respected by the deterministic placement", () => {
   const recurring = {
     ...plan,
     phases: [
       {
         ...plan.phases[0],
-        isRecurring: true,
         steps: [plan.phases[0].steps[0]],
       },
     ],

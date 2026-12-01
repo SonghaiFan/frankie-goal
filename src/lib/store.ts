@@ -12,6 +12,30 @@ import {
   type WorkspaceData,
 } from "./goal-data";
 import { validateDailyDraft, type DailyDraft } from "./daily-plan";
+import type { PlanStep, Recurrence, WorkKind } from "@/features/goals/types";
+import { localDate } from "./goal-data";
+import {
+  findStep,
+  moveTask as moveTaskPure,
+  reconcile,
+  seriesKey,
+  seriesOccurrences,
+  type Conflict,
+  type Move,
+} from "./scheduler";
+
+export interface Removed { plans: PlanResponse[]; tasks: import("./goal-data").ScheduledTask[] }
+
+export interface SlipReport {
+  date: string;
+  moves: Move[];
+  skipped: number;
+  madeUp: number;
+  /** For a targeted undo that leaves later edits alone. */
+  skippedIds: string[];
+  madeUpIds: string[];
+  conflicts: Conflict[];
+}
 import { toast } from "sonner";
 
 interface Store extends WorkspaceData {
@@ -26,12 +50,25 @@ interface Store extends WorkspaceData {
   exportData: () => WorkspaceData & { version: 1 };
   saveChanges: () => Promise<void>;
   addPlan: (plan: PlanResponse) => void;
-  deletePlan: (id: string) => void;
+  /** Removes the goal with all of its breakdowns and their schedule. Returns what was removed, for undo. */
+  deletePlan: (id: string) => Removed;
+  restore: (removed: Removed) => void;
   scheduleTask: (planId: string, stepId: string, date: string) => void;
   applyDailyPlan: (planId: string, draft: DailyDraft) => void;
   startTask: (id: string) => void;
   toggleTask: (id: string) => void;
   unscheduleTask: (id: string) => void;
+  /** Set how a leaf reaches the calendar, and rebuild its calendar entries deterministically. */
+  setStepKind: (planId: string, stepId: string, change: { kind: WorkKind; recurrence?: Recurrence; milestoneDate?: string }) => void;
+  /** Daily pass: expire missed habit runs (make-ups at the end), slip overdue sessions, ripple. Once per day. */
+  reconcileToday: (force?: boolean) => void;
+  undoSlip: () => void;
+  dismissSlip: () => void;
+  /** User drag / date pick on a scheduled entry: pin it and carry dependents. */
+  moveTask: (id: string, date: string) => void;
+  skipTask: (id: string) => void;
+  reconciledOn: string | null;
+  slip: SlipReport | null;
 }
 const now = new Date();
 now.setHours(0, 0, 0, 0);
@@ -46,6 +83,8 @@ export const useStore = create<Store>()(
       language: "zh",
       lastSavedAt: null,
       isSaving: false,
+      reconciledOn: null,
+      slip: null,
       setLanguage: (language) => set({ language }),
       setData: (data) => {
         validateRange(data.dateRange);
@@ -64,10 +103,22 @@ export const useStore = create<Store>()(
           plans: [plan, ...s.plans.filter((p) => p.id !== plan.id)],
           lastSavedAt: new Date(),
         })),
-      deletePlan: (id) =>
+      deletePlan: (id) => {
+        const { plans, tasks } = get();
+        // A goal takes its breakdowns with it; otherwise they would resurface as orphan top-level goals.
+        const doomed = new Set([id]);
+        for (let grew = true; grew; ) {
+          grew = false;
+          for (const p of plans) if (p.parentId && doomed.has(p.parentId) && !doomed.has(p.id)) { doomed.add(p.id); grew = true; }
+        }
+        const removed = { plans: plans.filter((p) => doomed.has(p.id)), tasks: tasks.filter((t) => doomed.has(t.planId)) };
+        set({ plans: plans.filter((p) => !doomed.has(p.id)), tasks: tasks.filter((t) => !doomed.has(t.planId)), lastSavedAt: new Date() });
+        return removed;
+      },
+      restore: (removed) =>
         set((s) => ({
-          plans: s.plans.filter((p) => p.id !== id),
-          tasks: s.tasks.filter((t) => t.planId !== id),
+          plans: [...s.plans.filter((p) => !removed.plans.some((r) => r.id === p.id)), ...removed.plans],
+          tasks: [...s.tasks.filter((t) => !removed.tasks.some((r) => r.id === t.id)), ...removed.tasks],
           lastSavedAt: new Date(),
         })),
       scheduleTask: (planId, stepId, date) => {
@@ -106,6 +157,7 @@ export const useStore = create<Store>()(
               stepId,
               date,
               done: existing?.done || false,
+              kind: "session" as const,
             },
           ],
           lastSavedAt: new Date(),
@@ -121,7 +173,8 @@ export const useStore = create<Store>()(
         const actionIds = new Map(draft.actions.map((a) => [a.actionId, crypto.randomUUID()]));
         const sources = resolveDecomposition(plan, state.plans).sources;
         const tasks = [
-          ...state.tasks.filter((t) => t.planId !== planId || t.done),
+          // Keep history, habit runs and milestones; replace only this goal's unfinished sessions.
+          ...state.tasks.filter((t) => t.planId !== planId || t.done || t.seriesId || t.kind === "milestone"),
           ...draft.actions.map((a) => ({
             id: (a.actionId ? actionIds.get(a.actionId) : undefined) || crypto.randomUUID(),
             planId,
@@ -132,6 +185,7 @@ export const useStore = create<Store>()(
             description: a.description,
             minutes: a.minutes,
             batchId,
+            kind: "session" as const,
             ...(a.sourceKey ? {
               sourceKey: a.sourceKey,
               sourcePath: sources.find((s) => s.key === a.sourceKey)?.path,
@@ -165,6 +219,101 @@ export const useStore = create<Store>()(
           ),
           lastSavedAt: new Date(),
         })),
+      setStepKind: (planId, stepId, change) => {
+        const state = get();
+        const found = findStep(state.plans, planId, stepId);
+        if (!found) throw new Error("找不到行动");
+        const step: PlanStep = { ...found.step, kind: change.kind };
+        delete step.recurrence;
+        delete step.milestoneDate;
+        if (change.kind === "habit") {
+          if (!change.recurrence) throw new Error("请先设置习惯频率");
+          step.recurrence = change.recurrence;
+        }
+        if (change.kind === "milestone") {
+          if (!change.milestoneDate) throw new Error("请选择节点日期");
+          parseLocalDate(change.milestoneDate);
+          step.milestoneDate = change.milestoneDate;
+        }
+        const plans = state.plans.map((p) => p.id !== planId ? p : {
+          ...p, phases: p.phases.map((ph) => ({ ...ph, steps: ph.steps.map((s) => (s.id === stepId ? step : s)) })),
+        });
+        const plan = plans.find((p) => p.id === planId)!;
+        const series = seriesKey(planId, stepId);
+        const mine = (t: (typeof state.tasks)[number]) => t.planId === planId && t.stepId === stepId;
+        // Drop this step's unfinished entries of other kinds; history (done / skipped / started) stays.
+        let tasks = state.tasks.filter((t) => !mine(t) || t.done || t.skipped || (t.startedAt && t.kind !== "occurrence"));
+        if (change.kind === "habit") {
+          const others = tasks.filter((t) => !mine(t));
+          const occupied: Record<string, number> = {};
+          for (const t of others) if (!t.skipped) occupied[t.date] = (occupied[t.date] ?? 0) + (t.minutes ?? 30);
+          const runs = seriesOccurrences(plan, step, step.recurrence!, tasks, localDate(new Date()), {
+            allowed: plan.planning?.weekdays, occupied, dailyMinutes: plan.planning?.dailyMinutes,
+          });
+          tasks = [...others, ...tasks.filter((t) => mine(t) && t.seriesId !== series), ...runs];
+        } else if (change.kind === "milestone") {
+          tasks = [...tasks.filter((t) => !(mine(t) && t.kind === "milestone" && !t.done)), {
+            id: crypto.randomUUID(), planId, stepId, date: step.milestoneDate!, done: false, kind: "milestone", pinned: true, title: step.title, minutes: 0,
+          }];
+        }
+        const dates = tasks.map((t) => t.date).sort();
+        const current = state.data?.dateRange;
+        let data = state.data;
+        if (dates.length) {
+          const from = parseLocalDate(dates[0]), to = parseLocalDate(dates.at(-1)!);
+          const dateRange = { from: current && current.from < from ? current.from : from, to: current && current.to > to ? current.to : to };
+          try { validateRange(dateRange); data = { dateRange, metadata: state.data?.metadata || {} }; } catch { /* keep range */ }
+        }
+        set({ plans, tasks, data, lastSavedAt: new Date() });
+      },
+      reconcileToday: (force) => {
+        const state = get();
+        const today = localDate(new Date());
+        if (!force && state.reconciledOn === today) return;
+        const r = reconcile(state.tasks, state.plans, today);
+        const changed = r.moves.length + r.skipped.length + r.madeUp.length > 0;
+        set({
+          tasks: r.tasks,
+          reconciledOn: today,
+          slip: changed || r.conflicts.length
+            ? { date: today, moves: r.moves, skipped: r.skipped.length, madeUp: r.madeUp.length, skippedIds: r.skipped, madeUpIds: r.madeUp, conflicts: r.conflicts }
+            : null,
+          ...(changed ? { lastSavedAt: new Date() } : {}),
+        });
+      },
+      undoSlip: () => {
+        const { slip } = get();
+        if (!slip || slip.date !== localDate(new Date())) return;
+        // Revert only what the reconcile did; anything edited since stays.
+        const from = new Map(slip.moves.map((m) => [m.id, m.from]));
+        const skipped = new Set(slip.skippedIds), madeUp = new Set(slip.madeUpIds);
+        set((s) => ({
+          tasks: s.tasks
+            .filter((t) => !madeUp.has(t.id) || t.done)
+            .map((t) => {
+              let next = t;
+              if (from.has(t.id) && !t.done) next = { ...next, date: from.get(t.id)!, originalDate: next.originalDate === from.get(t.id) ? undefined : next.originalDate };
+              if (skipped.has(t.id)) next = { ...next, skipped: undefined };
+              return next;
+            }),
+          slip: null,
+          lastSavedAt: new Date(),
+        }));
+      },
+      dismissSlip: () => set({ slip: null }),
+      moveTask: (id, date) => {
+        const state = get();
+        const r = moveTaskPure(state.tasks, state.plans, id, date, localDate(new Date()));
+        set({ tasks: r.tasks, lastSavedAt: new Date(),
+          slip: r.conflicts.length ? { date: localDate(new Date()), moves: [], skipped: 0, madeUp: 0, skippedIds: [], madeUpIds: [], conflicts: r.conflicts } : state.slip });
+      },
+      skipTask: (id) => {
+        set((s) => ({ tasks: s.tasks.map((t) => (t.id === id && t.kind === "occurrence" && !t.done ? { ...t, skipped: true } : t)) }));
+        // Top the series back up so the habit is still done in full.
+        const state = get();
+        const r = reconcile(state.tasks, state.plans, localDate(new Date()));
+        set({ tasks: r.tasks, lastSavedAt: new Date() });
+      },
       unscheduleTask: (id) =>
         set((s) => ({
           tasks: s.tasks.filter((t) => t.id !== id),
@@ -208,12 +357,13 @@ export const useStore = create<Store>()(
       name: "frankie-goal-v1",
       version: 1,
       storage: createJSONStorage(() => window.localStorage),
-      partialize: ({ data, plans, tasks, language, lastSavedAt }) => ({
+      partialize: ({ data, plans, tasks, language, lastSavedAt, reconciledOn }) => ({
         data,
         plans,
         tasks,
         language,
         lastSavedAt,
+        reconciledOn,
       }),
       onRehydrateStorage: () => (state) => {
         if (!state) return;
@@ -238,3 +388,10 @@ export const useStoreActions = () => ({
   exportData: useStore((s) => s.exportData),
   saveChanges: useStore((s) => s.saveChanges),
 });
+
+// Another tab saved: reload from storage so this tab never writes back a stale copy.
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (e) => {
+    if (e.key === "frankie-goal-v1") void useStore.persist.rehydrate();
+  });
+}

@@ -63,7 +63,9 @@ export function pendingSources(root: PlanResponse, plans: PlanResponse[], tasks:
     if (related.some((t) => t.planId !== root.id && !t.done))
       throw new Error(`「${source.path.at(-1)}」已在另一份计划中安排，请先移除那里的未完成日程，再从当前目标统一规划`);
     const hasRemaining = plans.some((p) => p.horizon?.remainingWork.some((w) => w.sourceKey === source.key));
-    return hasRemaining || source.recurring || !related.length || !related.every((t) => t.done);
+    // Habit work (and anything decomposed under a habit) is scheduled by its rule, not by the AI planner.
+    if (source.recurring || (source.step.kind && source.step.kind !== "once")) return false;
+    return hasRemaining || !related.length || !related.every((t) => t.done);
   });
   return { ...graph, sources };
 }

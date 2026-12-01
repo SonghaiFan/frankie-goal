@@ -15,3 +15,9 @@ test("an unfinished started action can be resumed without erasing completed work
   assert.equal(nextAction([task,started],"2026-10-29")?.id,"started");
   assert.equal(nextAction([{...task,done:true},{...started,done:true}],"2026-10-29"),undefined);
 });
+test("habit runs count only on their day and rank before ordinary sessions", () => {
+  const run = { ...task, id: "run", kind: "occurrence" as const, seriesId: "goal:h", date: "2026-10-29" };
+  assert.equal(nextAction([task, run], "2026-10-29")?.id, "run");
+  assert.equal(nextAction([{ ...run, date: "2026-10-28" }], "2026-10-29"), undefined);
+  assert.equal(nextAction([{ ...run, skipped: true }], "2026-10-29"), undefined);
+});
