@@ -5,17 +5,20 @@ import { useStore } from "@/lib/store";
 import { usePathname } from "next/navigation";
 import { PaddleMark, useSlapCount } from "./Paddle";
 import { DataControls } from "./DataControls";
+import { streak } from "@/lib/days";
+import { localDate } from "@/lib/goal-data";
 
 const LINKS = [
   { href: "/", label: "目标" },
-  { href: "/plan", label: "今天" },
+  { href: "/plan", label: "计划" },
 ];
 
 export function AppNavigation() {
   const path = usePathname();
   const slaps = useSlapCount();
   const reconcileToday = useStore((s) => s.reconcileToday);
-  // Once a day: expire missed habit runs, slip overdue sessions, ripple what they block.
+  const days = useStore((s) => streak(s.tasks, localDate(new Date())));
+  // Once a day: leftovers move to today, missed habit runs are skipped, legacy goals get chapters.
   useEffect(() => reconcileToday(), [reconcileToday]);
   return (
     <nav aria-label="主导航" className="sticky top-0 z-30 bg-paper/85 backdrop-blur">
@@ -36,6 +39,9 @@ export function AppNavigation() {
           })}
         </div>
         <div className="ml-auto flex items-center gap-1">
+          {days > 0 && (
+            <span title="连续有进展的天数" className="mr-2 text-xs font-bold text-ink tabular-nums">连续 {days} 天</span>
+          )}
           {slaps > 0 && (
             <span title="今天开工的次数" className="mr-1 text-xs font-black italic text-paddle tabular-nums">
               啪×{slaps}

@@ -46,7 +46,7 @@ export function DataControls() {
               throw new Error("文件不能超过 10 MB");
             const data = JSON.parse(await file.text());
             if (
-              !(await ask("导入会替换时间规划；完整备份还会替换目标和日程。", "导入"))
+              !(await ask("导入会替换现在的全部目标和计划。", "导入"))
             )
               return;
             importData(data);

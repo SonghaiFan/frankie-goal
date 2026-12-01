@@ -92,7 +92,7 @@ test("mid-stream provider errors, length limits and truncated connections fail r
     );
   }
 });
-test("goal generation preserves partial/final identity, language and parent task time constraints", async (t) => {
+test("goal generation preserves partial/final identity and language", async (t) => {
   const previousKey = process.env.OPENROUTER_API_KEY,
     previousModel = process.env.OPENROUTER_MODEL;
   process.env.OPENROUTER_API_KEY = "test-key";
@@ -126,18 +126,11 @@ test("goal generation preserves partial/final identity, language and parent task
   );
   const partials: string[] = [];
   const plan = await generateGoalPlan("整理素材", "zh", {
-    parentContext: "完成作品集",
-    parentTaskContext: {
-      duration: "45 minutes",
-      description: "整理三个项目",
-      isRecurring: false,
-    },
     onPartialUpdate: (plan) => partials.push(plan.id),
   });
   assert.equal(plan.goal, raw.goal);
   assert.ok(partials.length > 0);
   assert.ok(partials.every((id) => id === plan.id));
-  assert.match(sentPrompt, /45 minutes/);
-  assert.match(sentPrompt, /完成作品集/);
+  assert.match(sentPrompt, /整理素材/);
   assert.match(sentPrompt, /CHINESE/);
 });

@@ -17,12 +17,8 @@ export const planSchema = object({
       title: text,
       description: text,
       duration: text,
-      isRecurring: boolean,
-      frequency: {
-        type: "string",
-        description:
-          "Recurrence frequency, or an empty string for a non-recurring phase",
-      },
+      outcome: { type: "string", description: "Pass criterion of this chapter: what you can observably do when it is done" },
+      estimatedDays: { type: "integer", description: "Rough number of days this chapter takes" },
       steps: {
         type: "array",
         items: object({
@@ -30,6 +26,8 @@ export const planSchema = object({
           title: text,
           description: text,
           estimatedDuration: text,
+          frequency: { type: "string", description: "Empty for a one-off checkpoint; e.g. 每周一次 for practice that repeats" },
+          times: { type: "integer", description: "Total runs needed for a repeating step (e.g. 5); 0 for a one-off checkpoint" },
           isBreakable: boolean,
           difficulty: { type: "string", enum: ["Easy", "Medium", "Hard"] },
           type: {

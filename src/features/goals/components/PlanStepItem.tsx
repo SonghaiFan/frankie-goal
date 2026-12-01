@@ -1,6 +1,7 @@
 import React from 'react';
 import { ArrowDownRight, ChevronRight } from 'lucide-react';
 import { PlanStep, Language } from '../types';
+import { canBreakDown } from '@/lib/scheduler';
 
 interface PlanStepItemProps {
   step: PlanStep;
@@ -11,6 +12,10 @@ interface PlanStepItemProps {
   child?: { steps: number; done: number };
   /** Trailing control (scheduling), kept outside the row's click target. */
   action?: React.ReactNode;
+  /** Cleared: shown struck through. */
+  muted?: boolean;
+  /** Already in the plan: when it comes up ("今天", "明天", "12/04"); `done` once today's part is checked. */
+  planned?: { label: string; done: boolean };
 }
 
 const translations = {
@@ -22,10 +27,12 @@ const translations = {
  * One action. Hierarchy instead of chrome: bold title, muted meta.
  * Breakable rows are the click target themselves; a chevron appears on hover.
  */
-const PlanStepItem: React.FC<PlanStepItemProps> = ({ step, language, onBreakdown, disabled, child, action }) => {
+const PlanStepItem: React.FC<PlanStepItemProps> = ({ step, language, onBreakdown, disabled, child, action, muted, planned }) => {
   const hasChild = Boolean(child);
   const t = translations[language];
-  const interactive = step.isBreakable && !disabled;
+  // Two hours or less is one sitting: no digging, but an existing breakdown still opens.
+  const canDig = canBreakDown(step);
+  const interactive = (canDig || hasChild) && !disabled;
   const duration = step.estimatedDuration && step.estimatedDuration !== '待估算' ? step.estimatedDuration : '';
 
   return (
@@ -39,7 +46,13 @@ const PlanStepItem: React.FC<PlanStepItemProps> = ({ step, language, onBreakdown
         className={`flex-1 min-w-0 ${interactive ? 'cursor-pointer' : ''}`}
       >
         <div className="flex items-baseline gap-2">
-          <h3 className="font-semibold leading-snug">{step.title}</h3>
+          <h3 className={`font-semibold leading-snug ${muted ? "text-muted-foreground line-through" : ""}`}>{step.title}</h3>
+          {planned && (
+            <span title={planned.done ? "今天这部分已做完" : "已排进计划"}
+              className={`shrink-0 rounded-full px-1.5 text-[11px] font-bold ${planned.done ? "text-muted-foreground" : "bg-paddle-soft text-paddle"}`}>
+              {planned.label}{planned.done ? " ✓" : ""}
+            </span>
+          )}
 
         </div>
         {step.description && <p className="mt-0.5 text-sm leading-relaxed text-muted-foreground line-clamp-2 group-hover:line-clamp-none">{step.description}</p>}
@@ -54,11 +67,11 @@ const PlanStepItem: React.FC<PlanStepItemProps> = ({ step, language, onBreakdown
             {child.done > 0 ? `${child.done}/${child.steps}` : child.steps} {t.steps}
             <ChevronRight size={13} />
           </button>
-        ) : interactive ? (
+        ) : canDig && !disabled ? (
           <button type="button" tabIndex={-1} onClick={() => onBreakdown(step.id)} title={t.dig}
             className="inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-xs font-semibold text-ink/30 transition-colors group-hover:text-paddle">
             <ArrowDownRight size={14} />
-            <span className="hidden group-hover:inline">{t.dig}</span>
+            <span className="hidden md:inline opacity-0 transition-opacity group-hover:opacity-100">{t.dig}</span>
           </button>
         ) : null}
       </div>

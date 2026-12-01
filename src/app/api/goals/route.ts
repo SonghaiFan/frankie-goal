@@ -21,21 +21,6 @@ export async function POST(request: Request) {
       { error: "请填写目标（最多 5000 字）并选择语言" },
       { status: 400 },
     );
-  if (
-    body.parentContext !== undefined &&
-    (typeof body.parentContext !== "string" || body.parentContext.length > 5000)
-  )
-    return Response.json({ error: "上层目标无效" }, { status: 400 });
-  if (
-    body.parentTaskContext !== undefined &&
-    (!body.parentTaskContext ||
-      typeof body.parentTaskContext.duration !== "string" ||
-      body.parentTaskContext.duration.length > 200 ||
-      typeof body.parentTaskContext.description !== "string" ||
-      body.parentTaskContext.description.length > 5000 ||
-      typeof body.parentTaskContext.isRecurring !== "boolean")
-  )
-    return Response.json({ error: "任务约束无效" }, { status: 400 });
   if (!process.env.OPENROUTER_API_KEY)
     return Response.json(
       {
@@ -68,8 +53,6 @@ export async function POST(request: Request) {
             generationController.signal,
             AbortSignal.timeout(110_000),
           ]),
-          parentContext: body.parentContext,
-          parentTaskContext: body.parentTaskContext,
           onPartialUpdate: (plan) => send({ type: "partial", plan }),
         });
         send({ type: "complete", plan: validatePlan(plan) });

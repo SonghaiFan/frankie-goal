@@ -1,10 +1,8 @@
 /**
- * Defaults that let a goal become a plan without questions.
+ * Defaults that let a goal become a day's list without questions.
  * Everything here is a guess the user can adjust later, never a required input.
  */
-import type { PlanResponse } from "../features/goals/types";
-import type { DailySettings } from "./daily-plan";
-import { localDate, parseLocalDate } from "./goal-data.ts";
+import type { Pace, PlanResponse } from "../features/goals/types";
 
 const ALL = [1, 2, 3, 4, 5, 6, 0];
 const round5 = (n: number) => Math.max(5, Math.round(n / 5) * 5);
@@ -27,36 +25,23 @@ export function inferFromText(text: string) {
   return { weekdays, dailyMinutes: daily ? clamp(round5(daily), 10, 240) : undefined };
 }
 
-/** Today → two weeks, rolling; budget from the goal text, else from the nearest planned ancestor, else 30′. */
-export function defaultSettings(plan: PlanResponse, plans: PlanResponse[], today = new Date()): DailySettings {
-  const start = localDate(today);
-  const end = new Date(today);
-  end.setDate(end.getDate() + 13);
-  let inherited: PlanResponse["planning"];
-  for (let p: PlanResponse | undefined = plan; p && !inherited; p = plans.find((x) => x.id === p!.parentId)) inherited = p.planning;
+/** One day's budget and available weekdays: from the goal text, else the nearest ancestor's pace, else 30′ every day. */
+export function defaultPace(plan: PlanResponse, plans: PlanResponse[]): Pace {
+  let inherited: Pace | undefined;
+  for (let p: PlanResponse | undefined = plan; p && !inherited; p = plans.find((x) => x.id === p!.parentId))
+    inherited = p.pace;
   const chain: string[] = [];
   for (let p: PlanResponse | undefined = plan; p; p = plans.find((x) => x.id === p!.parentId)) chain.push(p.goal);
   const guess = inferFromText(chain.join(" "));
-  const dailyMinutes = guess.dailyMinutes ?? inherited?.dailyMinutes ?? 30;
-  const weekdays = guess.weekdays.length !== 7 ? guess.weekdays : inherited?.weekdays ?? ALL;
-  const keepDates = inherited && inherited.endDate >= start;
   return {
-    startDate: keepDates && inherited!.startDate > start ? inherited!.startDate : start,
-    endDate: keepDates ? inherited!.endDate : localDate(end),
-    mode: "rolling",
-    dailyMinutes,
-    taskMinutes: Math.min(inherited?.taskMinutes ?? 30, dailyMinutes),
-    weekdays,
-    ...(inherited?.currentSituation ? { currentSituation: inherited.currentSituation } : {}),
-    ...(inherited?.successCriteria ? { successCriteria: inherited.successCriteria } : {}),
+    dailyMinutes: guess.dailyMinutes ?? inherited?.dailyMinutes ?? 30,
+    weekdays: guess.weekdays.length !== 7 ? guess.weekdays : inherited?.weekdays ?? ALL,
   };
 }
 
 const WEEK = ["日", "一", "二", "三", "四", "五", "六"];
-export function describeSettings(s: DailySettings) {
-  const days = Math.round((parseLocalDate(s.endDate).getTime() - parseLocalDate(s.startDate).getTime()) / 86400000) + 1;
-  const span = days % 7 === 0 ? `接下来 ${days / 7} 周` : `接下来 ${days} 天`;
-  const w = [...s.weekdays].sort();
-  const when = w.length === 7 ? "每天都行" : w.join() === "1,2,3,4,5" ? "工作日" : w.join() === "0,6" ? "周末" : `周${[...s.weekdays].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map((d) => WEEK[d]).join("、")}`;
-  return `${span}，每天约 ${s.dailyMinutes} 分钟，${when}`;
+export function describePace(p: Pace) {
+  const w = [...p.weekdays].sort();
+  const when = w.length === 7 ? "每天" : w.join() === "1,2,3,4,5" ? "工作日" : w.join() === "0,6" ? "周末" : `周${[...p.weekdays].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map((d) => WEEK[d]).join("、")}`;
+  return `${when}约 ${p.dailyMinutes} 分钟`;
 }
