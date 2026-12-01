@@ -43,7 +43,9 @@ function Goals() {
     [loading, setLoading] = useState(false),
     [partial, setPartial] = useState<PlanResponse | null>(null),
     [error, setError] = useState(""),
-    [decomposing, setDecomposing] = useState<string | null>(null);
+    [decomposing, setDecomposing] = useState<string | null>(null),
+    // A goal the AI just broke down: its plan preview starts without asking.
+    [autoPlan, setAutoPlan] = useState<string | null>(null);
   const params = useSearchParams();
   // Direction of travel through the goal tree, for the dig-in / climb-out motion.
   const [drill, setDrill] = useState<"down" | "up" | null>(null);
@@ -92,6 +94,7 @@ function Goals() {
       );
       if (parent && step) { result.parentId = parent.id; result.parentStepId = step.id; }
       addPlan(result);
+      setAutoPlan(result.id);
       setActiveId(result.id);
       setDraft("");
     } catch (e) {
@@ -314,7 +317,7 @@ function Goals() {
                   </form>
                 )}
 
-                {!loading && saved && <DailyPlanBuilder key={saved.id} plan={saved} />}
+                {!loading && saved && <DailyPlanBuilder key={saved.id} plan={saved} autoStart={autoPlan === saved.id} onAutoStarted={() => setAutoPlan(null)} />}
               </article>
             )}
           </section>

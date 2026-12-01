@@ -5,15 +5,11 @@ import { toast } from "sonner";
 import type { PlanPhase, PlanResponse, PlanStep, Recurrence, WorkKind } from "@/features/goals/types";
 import { useStore } from "@/lib/store";
 import { localDate } from "@/lib/goal-data";
-import { addDays, describeRule, habitProgress, parseFrequency, seriesKey, stepKind } from "@/lib/scheduler";
+import { addDays, describeRule, minutesFromText, habitProgress, parseFrequency, seriesKey, stepKind } from "@/lib/scheduler";
 
 const WEEK = ["日", "一", "二", "三", "四", "五", "六"];
 const ORDER = [1, 2, 3, 4, 5, 6, 0];
 
-function minutesFrom(text: string) {
-  const h = text.match(/(\d+(?:\.\d+)?)\s*(?:小时|hours?|h\b)/i), m = text.match(/(\d+)\s*(?:分钟|分|min)/i);
-  return Math.ceil(Number(h?.[1] || 0) * 60 + Number(m?.[1] || 0)) || 30;
-}
 
 /**
  * The trailing control on a step row. One glance says how this leaf reaches the calendar:
@@ -93,11 +89,11 @@ function KindEditor({ plan, phase, step, kind: initial, date, daily, onClose, on
   const box = useRef<HTMLDivElement>(null);
   const today = localDate(new Date());
   const [kind, setKind] = useState<WorkKind>(initial);
-  const guess = step.recurrence ?? parseFrequency([phase.frequency, step.title, step.description].filter(Boolean).join(" "), minutesFrom(step.estimatedDuration), today, plan.planning?.endDate ?? addDays(today, 27));
+  const guess = step.recurrence ?? parseFrequency([phase.frequency, step.title, step.description].filter(Boolean).join(" "), minutesFromText(step.estimatedDuration), today, plan.planning?.endDate ?? addDays(today, 27));
   const [every, setEvery] = useState<"day" | "times" | "weekdays">(guess?.every === "day" ? "day" : guess?.weekdays?.length ? "weekdays" : "times");
   const [times, setTimes] = useState(guess?.timesPerPeriod ?? 3);
   const [weekdays, setWeekdays] = useState<number[]>(guess?.weekdays ?? [1, 3, 5]);
-  const [minutes, setMinutes] = useState(guess?.minutes ?? minutesFrom(step.estimatedDuration));
+  const [minutes, setMinutes] = useState(guess?.minutes ?? minutesFromText(step.estimatedDuration));
   const [endBy, setEndBy] = useState<"until" | "count">(guess?.count ? "count" : "until");
   const [until, setUntil] = useState(guess?.until ?? plan.planning?.endDate ?? addDays(today, 27));
   const [count, setCount] = useState(guess?.count ?? 12);
