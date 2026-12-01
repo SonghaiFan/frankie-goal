@@ -220,8 +220,8 @@ export function nextLeaves(plan: PlanResponse, tasks: ScheduledTask[], budget: n
       if (stop) return;
       if (isHabit(step) || isCleared(step)) continue;
       if (step.children?.length) { visit(step.children, depth + 1); continue; }
-      if (needsSplit(step, depth) && !opts.unsplitAsLeaf) { blocked = step; stop = true; return; }
       if (pending.has(step.id)) continue;
+      if (needsSplit(step, depth) && !opts.unsplitAsLeaf) { blocked = step; stop = true; return; }
       leaves.push(step);
       total += leafMinutes(step);
       if (total >= budget) { stop = true; return; }

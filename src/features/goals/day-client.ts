@@ -37,11 +37,23 @@ function recent(plan: PlanResponse, tasks: ScheduledTask[], date: string): Histo
   return out;
 }
 
-async function post<T>(url: string, body: unknown): Promise<T> {
-  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+async function post<T>(url: string, body: unknown, signal?: AbortSignal): Promise<T> {
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
   const json = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(json.error || "生成失败"), { status: r.status });
   return json as T;
+}
+
+export interface FocusRequest {
+  title: string;
+  description: string;
+  started: boolean;
+}
+
+export async function fetchFocusAction(task: FocusRequest) {
+  const result = await post<{ action: string }>("/api/focus", task, AbortSignal.timeout(8000));
+  if (typeof result.action !== "string" || !result.action.trim()) throw new Error("没有生成起步动作");
+  return result.action.trim();
 }
 
 export async function fetchSplit(plan: PlanResponse, step: PlanStep, language: Language): Promise<StepDraft[]> {

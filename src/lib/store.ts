@@ -9,6 +9,7 @@ import {
   type WorkspaceData,
 } from "./goal-data";
 import { carryOver, foldSubGoals, mapTree } from "./days";
+import { pullNextAction } from "./next-action";
 
 export interface Removed { plans: PlanResponse[]; tasks: ScheduledTask[] }
 
@@ -24,6 +25,7 @@ interface Store extends WorkspaceData {
   restore: (removed: Removed) => void;
   /** Confirm a day's list: append its new entries and mark the day planned. */
   addDay: (planId: string, date: string, entries: ScheduledTask[]) => void;
+  pullNextTask: (today: string) => boolean;
   startTask: (id: string) => void;
   /** Check / uncheck; an item that completes its checkpoint clears (or reopens) that step. */
   toggleTask: (id: string) => void;
@@ -86,6 +88,13 @@ export const useStore = create<Store>()(
           plans: s.plans.map((p) => (p.id === planId && (p.plannedThrough ?? "") < date ? { ...p, plannedThrough: date } : p)),
           lastSavedAt: new Date(),
         })),
+      pullNextTask: (today) => {
+        const { plans, tasks } = get();
+        const updated = pullNextAction(plans, tasks, today);
+        if (!updated) return false;
+        set({ tasks: updated, lastSavedAt: new Date() });
+        return true;
+      },
       startTask: (id) => set((s) => ({ tasks: s.tasks.map((t) => t.id === id && !t.done ? { ...t, startedAt: new Date().toISOString() } : t), lastSavedAt: new Date() })),
       toggleTask: (id) => {
         const task = get().tasks.find((t) => t.id === id);
