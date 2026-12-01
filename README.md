@@ -28,15 +28,15 @@ Environment variables from `.env.example`: `OPENROUTER_API_KEY` (optional, serve
 
 ## Architecture & Structure / 技术栈与目录结构
 
-Built with Next.js (App Router), React, TypeScript, Tailwind CSS, Radix UI, Zustand, React Flow, Recharts, Framer Motion, and MDXEditor.
+Built with Next.js (App Router), React, TypeScript, Tailwind CSS, Zustand, date-fns, lucide-react and sonner.
 
-采用 Next.js（App Router）、React、TypeScript、Tailwind CSS、Radix UI、Zustand、React Flow、Recharts、Framer Motion 与 MDXEditor 构建。
+采用 Next.js（App Router）、React、TypeScript、Tailwind CSS、Zustand、date-fns、lucide-react 与 sonner 构建。
 
-- `src/app/` — App Router pages (`/`, `/plan`) and server API routes (`api/goals`, `api/daily-plan`, `api/datasets`).<br>`src/app/` — App Router 页面与服务端 API 路由（目标拆解、每日规划、数据集）。
-- `src/components/` — Core workspace components (`DailyPlanBuilder`, `TimeBlockView`, `NextAction`, `ScheduledTasks`, `DataControls`) and `ui/` primitives.<br>`src/components/` — 核心工作区组件与 `ui/` 基础组件。
-- `src/features/` & `src/hooks/` — Feature-level modules and custom React hooks.<br>`src/features/` 与 `src/hooks/` — 业务功能模块与自定义 Hooks。
-- `src/lib/` & `src/types/` — Planning logic, JSON backup/migration utilities, OpenRouter integration, and shared TypeScript types.<br>`src/lib/` 与 `src/types/` — 规划算法、JSON 备份与迁移逻辑、OpenRouter 调用与类型定义。
-- `tests/` & `docs/` — Node TypeScript unit tests (`daily-plan`, `next-action`, `goal-data`, `block-identity`, `openrouter`), [project guide](docs/guide.md), and `site/` Pages generator.<br>`tests/` 与 `docs/` — Node TypeScript 单元测试、[项目指南](docs/guide.md)与 `site/` 介绍页生成脚本。
+- `src/app/` — App Router pages (`/` goals, `/plan` plan) and server API routes (`api/goals`, `api/split`, `api/chapter`).<br>`src/app/` — App Router 页面（目标、计划）与服务端 API 路由（分章拆解、关卡拆分、展开章节）。
+- `src/components/` — Core components (`ChapterPath`, `AutoDay`, `StepLayer`, `DayList`, `NextAction`, `History`, `DataControls`) and `ui/` primitives.<br>`src/components/` — 核心组件与 `ui/` 基础组件。
+- `src/features/` — Goal types, AI generation and API clients.<br>`src/features/` — 目标类型、AI 生成与接口调用。
+- `src/lib/` — Chapters and days, repeat rules, JSON backup validation and the store.<br>`src/lib/` — 章节与每日清单、重复规则、备份校验与数据仓库。
+- `tests/` & `docs/` — Node TypeScript unit tests (`days`, `scheduler`, `defaults`, `next-action`, `goal-data`, `openrouter`), [project guide](docs/guide.md), and `site/` Pages generator.<br>`tests/` 与 `docs/` — Node TypeScript 单元测试、[项目指南](docs/guide.md)与 `site/` 介绍页生成脚本。
 
 ## Development & Testing / 开发与测试
 

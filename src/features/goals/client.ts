@@ -3,19 +3,11 @@ export async function generatePlan(
   goal: string,
   language: Language,
   onPartial: (plan: PlanResponse) => void,
-  context?: {
-    parentContext: string;
-    parentTaskContext: {
-      duration: string;
-      description: string;
-      isRecurring: boolean;
-    };
-  },
 ) {
   const response = await fetch("/api/goals", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ goal, language, ...context }),
+    body: JSON.stringify({ goal, language }),
   });
   if (!response.ok) {
     const body = await response.json();

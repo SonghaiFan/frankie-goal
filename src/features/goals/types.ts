@@ -21,16 +21,22 @@ export interface PlanStep {
   difficulty: Difficulty;
   type: TaskType;
   isBreakable: boolean; // True if this task can be further decomposed into a sub-protocol
-  /** How this leaf reaches the calendar. Absent = derived (see stepKind). */
+  /** once: cleared once · habit: a repeat with an AI-decided count. Absent = once. */
   kind?: WorkKind;
-  /** Habit rule; required before a habit can be scheduled. */
+  /** Repeat rule (set from frequency + times when the goal is prepared). */
   recurrence?: Recurrence;
-  /** Fixed date for a milestone, YYYY-MM-DD. */
-  milestoneDate?: string;
+  /** AI wording of a repeat, e.g. "每周一次"; turned into `recurrence` on the client. */
+  frequency?: string;
+  /** AI-decided total runs of a repeat (e.g. 5); 0 or absent for a one-off. */
+  times?: number;
+  /** When this checkpoint (关卡) was cleared, YYYY-MM-DD. */
+  doneOn?: string;
+  /** The ordered pieces it was split into; split until every leaf is ≤ 1 hour. */
+  children?: PlanStep[];
 }
 
-/** once: finish it (one or more sessions) · habit: repeat by rule until done N times · milestone: a fixed date. */
-export type WorkKind = "once" | "habit" | "milestone";
+/** once: a checkpoint cleared once · habit: repeat by rule until done N times. */
+export type WorkKind = "once" | "habit";
 
 export interface Recurrence {
   every: "day" | "week";
@@ -56,23 +62,25 @@ export interface PlanPhase {
   title: string; // e.g., "Phase 1: Conditioning"
   description: string;
   duration: string; // e.g., "Weeks 1-4"
-  isRecurring: boolean; // True if this represents a daily/weekly cycle
-  frequency?: string; // e.g., "Daily", "Every Monday"
   steps: PlanStep[];
+  /** A phase is a chapter. Pass criterion, e.g. "能不停跑完 5 公里". */
+  outcome?: string;
+  /** Rough length, only for drawing progress. */
+  estimatedDays?: number;
+  /** Set when the goal is prepared: first chapter current, the rest locked. */
+  status?: ChapterStatus;
+  startedOn?: string;
+  doneOn?: string;
 }
 
-export interface RemainingWork {
-  sourceKey: string;
-  stepId: string;
-  title: string;
-  reason: string;
-  estimatedMinutes: number | null;
+export type ChapterStatus = "locked" | "current" | "done" | "skipped";
+
+/** How much one day holds, inferred from the goal text. */
+export interface Pace {
+  dailyMinutes: number;
+  weekdays: number[];
 }
-export interface PlanningHorizon {
-  outcome: string;
-  reviewDate: string;
-  remainingWork: RemainingWork[];
-}
+
 export interface PlanResponse {
   id: string; // Unique ID for the plan itself
   parentId?: string; // ID of the parent plan if this is a sub-protocol
@@ -81,21 +89,10 @@ export interface PlanResponse {
   summary: string;
   motivationalQuote: string;
   phases: PlanPhase[];
-  horizon?: PlanningHorizon;
-  planning?: {
-    mode?: "rolling" | "strict";
-    currentSituation?: string;
-    successCriteria?: string;
-    startDate: string;
-    endDate: string;
-    dailyMinutes: number;
-    taskMinutes?: number; // Maximum duration of a concrete action; absent in legacy plans.
-    weekdays: number[];
-  };
+  pace?: Pace;
+  /** When the goal was sent to the plan. Goals are overviews until then. */
+  scheduledOn?: string;
+  /** The last date whose to-do list was confirmed. */
+  plannedThrough?: string;
   createdAt: number;
-}
-
-export interface ChartData {
-  name: string;
-  value: number;
 }

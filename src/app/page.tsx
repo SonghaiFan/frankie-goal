@@ -13,25 +13,21 @@ import {
   type PlanStep,
 } from "@/features/goals/types";
 import { AppNavigation } from "@/components/AppNavigation";
-import { NextAction } from "@/components/NextAction";
-import { GoalTree, GoalTrail, ancestorsOf } from "@/components/GoalTree";
-import { StepSchedule } from "@/components/StepSchedule";
-import { SlipNotice } from "@/components/SlipNotice";
-import { nextAction } from "@/lib/next-action";
-import { DailyPlanBuilder } from "@/components/DailyPlanBuilder";
+import { GoalTree } from "@/components/GoalTree";
+import { StepLayer } from "@/components/StepLayer";
+import { fetchSplit } from "@/features/goals/day-client";
+import { RepeatChip } from "@/components/RepeatChip";
+import { ChapterPath, PathPlaceholder } from "@/components/ChapterPath";
+import { currentChapter, findPath, prepareGoal, toSteps } from "@/lib/days";
+import { canBreakDown } from "@/lib/scheduler";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 const PlanExport = dynamic(
   () => import("@/features/goals/components/PlanDisplay").then((m) => m.PlanExport),
   { ssr: false, loading: () => null },
 );
-const PlanDisplay = dynamic(
-  () => import("@/features/goals/components/PlanDisplay"),
-  { ssr: false, loading: () => null },
-);
 function Goals() {
   const plans = useStore((s) => s.plans),
-    tasks = useStore((s) => s.tasks),
     language = useStore((s) => s.language),
     setLanguage = useStore((s) => s.setLanguage),
     addPlan = useStore((s) => s.addPlan),
@@ -43,22 +39,18 @@ function Goals() {
     [loading, setLoading] = useState(false),
     [partial, setPartial] = useState<PlanResponse | null>(null),
     [error, setError] = useState(""),
-    [decomposing, setDecomposing] = useState<string | null>(null),
-    // A goal the AI just broke down: its plan preview starts without asking.
-    [autoPlan, setAutoPlan] = useState<string | null>(null);
+    // The rabbit hole inside one goal: the chain of checkpoints opened, outermost first.
+    [focus, setFocus] = useState<string[]>([]),
+    [splitting, setSplitting] = useState<string | null>(null);
   const params = useSearchParams();
-  // Direction of travel through the goal tree, for the dig-in / climb-out motion.
+  // Direction of travel through the checkpoint tree, for the dig-in / climb-out motion.
   const [drill, setDrill] = useState<"down" | "up" | null>(null);
-  const prevId = useRef<string | null>(null);
+  const prevDepth = useRef(0);
   useEffect(() => {
-    const prev = prevId.current;
-    prevId.current = activeId;
-    if (!prev || !activeId) return setDrill(null);
-    const depth = (id: string) => ancestorsOf(plans, id).length;
-    const d = depth(activeId) - depth(prev);
-    setDrill(d > 0 ? "down" : d < 0 ? "up" : null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeId]);
+    setDrill(focus.length > prevDepth.current ? "down" : focus.length < prevDepth.current ? "up" : null);
+    prevDepth.current = focus.length;
+  }, [focus.length]);
+  useEffect(() => setFocus([]), [activeId]);
   useEffect(() => {
     setMounted(true);
   }, []);
@@ -67,34 +59,14 @@ function Goals() {
   }, [params]);
   const saved = plans.find((p) => p.id === activeId),
     plan = partial || saved;
-  async function generate(step?: PlanStep) {
-    const goal = step?.title || draft.trim();
+  async function generate() {
+    const goal = draft.trim();
     if (!goal || loading) return;
     setError("");
     setLoading(true);
-    setDecomposing(step?.title || null);
-    const parent = step ? saved : undefined;
     try {
-      const result = await generatePlan(
-        goal,
-        language,
-        setPartial,
-        parent && step
-          ? {
-              parentContext: parent.goal,
-              parentTaskContext: {
-                duration: step.estimatedDuration,
-                description: step.description,
-                isRecurring: parent.phases.some(
-                  (p) => p.isRecurring && p.steps.some((s) => s.id === step.id),
-                ),
-              },
-            }
-          : undefined,
-      );
-      if (parent && step) { result.parentId = parent.id; result.parentStepId = step.id; }
-      addPlan(result);
-      setAutoPlan(result.id);
+      const result = await generatePlan(goal, language, setPartial);
+      addPlan(prepareGoal(result, useStore.getState().plans, localDate(new Date()), goal));
       setActiveId(result.id);
       setDraft("");
     } catch (e) {
@@ -102,29 +74,19 @@ function Goals() {
     } finally {
       setPartial(null);
       setLoading(false);
-      setDecomposing(null);
     }
   }
   function manual() {
     if (!draft.trim() || loading) return;
     const id = crypto.randomUUID();
-    addPlan({
+    addPlan(prepareGoal({
       id,
       goal: draft.trim(),
       summary: "",
       motivationalQuote: "",
       createdAt: Date.now(),
-      phases: [
-        {
-          id: crypto.randomUUID(),
-          title: "行动计划",
-          description: "",
-          duration: "",
-          isRecurring: false,
-          steps: [],
-        },
-      ],
-    });
+      phases: [{ id: crypto.randomUUID(), title: "第一章", description: "", duration: "", steps: [] }],
+    }, plans, localDate(new Date())));
     setActiveId(id);
     setDraft("");
   }
@@ -150,23 +112,41 @@ function Goals() {
       : [
           {
             id: crypto.randomUUID(),
-            title: "行动计划",
+            title: "第一章",
             description: "",
             duration: "",
-            isRecurring: false,
+            status: "current" as const,
             steps: [],
           },
         ];
+    const target = currentChapter({ ...saved, phases })?.id ?? phases[phases.length - 1].id;
     addPlan({
       ...saved,
-      phases: phases.map((p, i) =>
-        i === phases.length - 1 ? { ...p, steps: [...p.steps, step] } : p,
-      ),
+      phases: phases.map((p) => (p.id === target ? { ...p, steps: [...p.steps, step] } : p)),
     });
   }
   if (!mounted) return null;
   const steps = saved?.phases.flatMap((p) => p.steps) ?? [];
-  const parent = saved?.parentId ? plans.find((p) => p.id === saved.parentId) : undefined;
+  /** Open a checkpoint: a split one shows its next layer; one still bigger than an hour is split first. */
+  async function open(stepId: string) {
+    if (!saved || splitting) return;
+    const step = findPath(saved, stepId)?.path.at(-1);
+    if (!step) return;
+    if (!step.children?.length) {
+      if (!canBreakDown(step)) return;
+      setSplitting(step.id);
+      try {
+        const drafts = await fetchSplit(saved, step, language);
+        useStore.getState().splitStep(saved.id, step.id, toSteps(drafts, localDate(new Date()), findPath(saved, stepId)?.phase.estimatedDays));
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : "没拆出来");
+        return;
+      } finally {
+        setSplitting(null);
+      }
+    }
+    setFocus(findPath(useStore.getState().plans.find((p) => p.id === saved.id)!, stepId)?.path.map((s) => s.id) ?? []);
+  }
   return (
     <>
       <AppNavigation />
@@ -197,7 +177,6 @@ function Goals() {
           </aside>
 
           <section className="min-w-0">
-            {!plan && <div className="mb-16 space-y-4 empty:hidden empty:mb-0"><SlipNotice />{nextAction(tasks, localDate(new Date())) && <NextAction />}</div>}
 
             {!plan && (
               <form
@@ -248,6 +227,8 @@ function Goals() {
               </form>
             )}
 
+            {loading && !partial && <PathPlaceholder />}
+
             {error && (
               <p role="alert" className="mt-6 text-sm font-medium text-paddle-dark">{error}</p>
             )}
@@ -255,69 +236,46 @@ function Goals() {
             {plan && (
               <article key={plan.id ?? "draft"} className={`space-y-12 ${drill === "down" ? "drill-down" : drill === "up" ? "drill-up" : "animate-fade-in"}`}>
                 <header className="space-y-3">
-                  {saved && <GoalTrail plans={plans} id={saved.id} disabled={loading} onSelect={setActiveId} />}
                   <div className="group flex items-start gap-4">
                     <h1 className="flex-1 text-3xl md:text-5xl font-extrabold tracking-tight leading-[1.1]">{plan.goal}</h1>
                     {saved && !loading && saved.phases.some((p) => p.steps.length) && (
                       <div className="mt-2 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100"><PlanExport plan={saved} language={language} /></div>
                     )}
                   </div>
-                  {saved?.parentId && !loading && !saved.parentStepId && (
-                    <select aria-label="关联上层步骤" value=""
-                      onChange={(e) => addPlan({ ...saved, parentStepId: e.target.value || undefined })}
-                      className="rounded-lg border border-dashed border-ink/30 bg-transparent px-2 py-1 text-sm">
-                      <option value="">关联到上层的哪一步？</option>
-                      {parent?.phases.flatMap((p) => p.steps).map((step) => (
-                        <option key={step.id} value={step.id} disabled={plans.some((p) => p.id !== saved.id && p.parentId === saved.parentId && p.parentStepId === step.id)}>{step.title}</option>
-                      ))}
-                    </select>
-                  )}
                 </header>
 
-                <PlanDisplay
-                  plan={plan}
-                  language={language}
-                  isStreaming={loading}
-                  isDecomposing={Boolean(decomposing)}
-                  decomposingTask={decomposing}
-                  childOf={(stepId) => {
-                    const child = plans.find((p) => p.parentId === saved?.id && p.parentStepId === stepId);
-                    if (!child) return undefined;
-                    const ids = child.phases.flatMap((p) => p.steps.map((s) => s.id));
-                    return { steps: ids.length, done: ids.filter((id) => tasks.some((t) => t.planId === child.id && t.stepId === id && t.done)).length };
-                  }}
-                  stepAction={(step) => {
-                    if (!saved || loading) return null;
-                    const phase = saved.phases.find((p) => p.steps.some((s) => s.id === step.id));
-                    return phase ? <StepSchedule plan={saved} phase={phase} step={step} /> : null;
-                  }}
-                  onBreakdown={(stepId) => {
-                    const step = steps.find((s) => s.id === stepId);
-                    const child = plans.find((p) => p.parentId === saved?.id && p.parentStepId === stepId);
-                    if (child && !loading) setActiveId(child.id);
-                    else if (step && !loading) void generate(step);
-                  }}
-                />
-
-                {!loading && saved && (
-                  <form
-                    onSubmit={(e) => { e.preventDefault(); addStep(new FormData(e.currentTarget)); e.currentTarget.reset(); }}
-                    className="-mt-10 flex items-center gap-3 border-b border-ink/10 focus-within:border-ink"
-                  >
-                    <Plus size={18} className="text-muted-foreground shrink-0" />
-                    <input
-                      aria-label="添加行动"
-                      name="title"
-                      required
-                      autoComplete="off"
-                      placeholder={steps.length ? "再加一个行动，如「跑步 30分钟」" : "第一个行动，如「列出作品清单 30分钟」"}
-                      className="flex-1 bg-transparent py-3 text-base placeholder:text-ink/30 focus:outline-none"
-                    />
-                    <span className="hidden sm:block text-xs text-muted-foreground">↵</span>
-                  </form>
+                {loading || !saved ? (
+                  // Same shape as the finished goal, so nothing jumps when it lands.
+                  <ChapterPath preview disabled onBreakdown={() => {}} plan={{
+                    ...plan,
+                    phases: (plan.phases ?? []).map((p, i) => ({ ...p, steps: p.steps ?? [], status: i === 0 ? "current" as const : "locked" as const })),
+                  }} />
+                ) : focus.length ? (
+                  <StepLayer key={focus.at(-1)} plan={saved} stepId={focus.at(-1)!} splitting={splitting}
+                    onOpen={(id) => void open(id)}
+                    onClimb={(depth) => setFocus(depth < 0 ? [] : focus.slice(0, depth + 1))} />
+                ) : (
+                  <ChapterPath
+                    plan={saved}
+                    disabled={loading}
+                    stepAction={(step) => <>
+                      <RepeatChip plan={saved} step={step} />
+                      {splitting === step.id && <Loader2 size={14} className="animate-spin text-paddle" />}
+                    </>}
+                    onBreakdown={(stepId) => void open(stepId)}
+                    addStep={
+                      <form
+                        onSubmit={(e) => { e.preventDefault(); addStep(new FormData(e.currentTarget)); e.currentTarget.reset(); }}
+                        className="mt-1 flex items-center gap-3 border-b border-ink/10 focus-within:border-ink"
+                      >
+                        <Plus size={16} className="text-muted-foreground shrink-0" />
+                        <input aria-label="添加关卡" name="title" required autoComplete="off"
+                          placeholder={steps.length ? "再加一个关卡" : "第一个关卡，如「列出作品清单」"}
+                          className="flex-1 bg-transparent py-2.5 text-sm placeholder:text-ink/30 focus:outline-none" />
+                      </form>
+                    }
+                  />
                 )}
-
-                {!loading && saved && <DailyPlanBuilder key={saved.id} plan={saved} autoStart={autoPlan === saved.id} onAutoStarted={() => setAutoPlan(null)} />}
               </article>
             )}
           </section>

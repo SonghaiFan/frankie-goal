@@ -1,13 +1,10 @@
 /**
- * Deterministic scheduling. AI proposes content and rules; this file decides dates.
- * See docs/planning-model.md §4–§6.
- *
- *  - stepKind / parseFrequency / describeRule: what a leaf is and how it repeats
- *  - ruleDates / seriesOccurrences / habitProgress: habits, which must be done in full
- *  - reconcile: daily pass — expire missed habit runs (append make-ups), slip overdue sessions,
- *    ripple only what is blocked by dependency or pushed out of capacity, flag milestone conflicts
+ * Habit rules. AI proposes the wording; this file decides the dates.
+ *  - stepKind / parseFrequency / describeRule: what a step is and how it repeats
+ *  - ruleDates / targetCount / habitProgress: habits, which must be done in full
+ * Days and chapters live in days.ts.
  */
-import type { PlanPhase, PlanResponse, PlanStep, Recurrence, WorkKind } from "../features/goals/types";
+import type { PlanResponse, PlanStep, Recurrence, WorkKind } from "../features/goals/types";
 import type { ScheduledTask } from "./goal-data";
 import { localDate, parseLocalDate } from "./goal-data.ts";
 
@@ -28,17 +25,56 @@ export function minutesFromText(text: string) {
   return Math.ceil(Number(h?.[1] || 0) * 60 + Number(m?.[1] || 0)) || 30;
 }
 
-export function stepKind(step: PlanStep, phase?: PlanPhase): WorkKind {
-  if (step.kind) return step.kind;
-  if (step.milestoneDate) return "milestone";
-  return phase?.isRecurring ? "habit" : "once";
+const CN_N: Record<string, number> = { 半: 0.5, 一: 1, 两: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
+const UNIT_MIN: [RegExp, number][] = [
+  [/^(?:分钟|分|minutes?|mins?|m)$/i, 1],
+  [/^(?:个)?(?:小时|钟头|hours?|hrs?|h)$/i, 60],
+  [/^(?:天|日|days?|d)$/i, 240], // a working day of focus
+  [/^(?:周|星期|weeks?|w)$/i, 1200],
+  [/^(?:个)?(?:月|months?)$/i, 4800],
+];
+/**
+ * Focused effort in minutes from wording like "2 Hours", "1.5 小时", "3 Days", "半小时", "1-2 hours" (upper bound).
+ * Undefined when there is no number with a known unit.
+ */
+export function effortMinutes(text: string | undefined): number | undefined {
+  if (!text) return undefined;
+  let total = 0, found = false;
+  const re = /(\d+(?:\.\d+)?|[半一两二三四五六七八九十])\s*(个?(?:小时|钟头|月)|分钟|分|天|日|周|星期|[a-z]+)/gi;
+  for (const m of text.matchAll(re)) {
+    const unit = UNIT_MIN.find(([u]) => u.test(m[2]));
+    if (!unit) continue;
+    const n = /\d/.test(m[1]) ? Number(m[1]) : CN_N[m[1]];
+    total += n * unit[1];
+    found = true;
+  }
+  if (/半(?:个)?小时/.test(text) && !found) return 30;
+  return found ? Math.round(total) : undefined;
+}
+
+/** One sitting: a step of an hour or less is not split further. */
+export const MAX_SITTING = 60;
+export function canBreakDown(step: PlanStep) {
+  const m = effortMinutes(step.estimatedDuration);
+  return stepKind(step) !== "habit" && (m === undefined || m > MAX_SITTING);
+}
+
+export function stepKind(step: PlanStep): WorkKind {
+  return step.kind ?? (step.recurrence ? "habit" : "once");
 }
 
 export function findStep(plans: PlanResponse[], planId: string, stepId: string) {
   const plan = plans.find((p) => p.id === planId);
+  const search = (steps: PlanStep[]): PlanStep | undefined => {
+    for (const s of steps) {
+      if (s.id === stepId) return s;
+      const hit = s.children && search(s.children);
+      if (hit) return hit;
+    }
+  };
   for (const phase of plan?.phases ?? []) {
-    const step = phase.steps.find((s) => s.id === stepId);
-    if (step) return { plan: plan!, phase, step, kind: stepKind(step, phase) };
+    const step = search(phase.steps);
+    if (step) return { plan: plan!, phase, step, kind: stepKind(step) };
   }
   return undefined;
 }
@@ -161,166 +197,4 @@ export function habitProgress(r: Recurrence, tasks: ScheduledTask[], series: str
   const runs = tasks.filter((t) => t.seriesId === series);
   const done = runs.filter((t) => t.done).length;
   return { done, skipped: runs.filter((t) => t.skipped).length, target: targetCount(r), pending: runs.filter((t) => !t.done && !t.skipped).length };
-}
-
-/** Occurrence tasks for a habit step, from today on, keeping any existing done/skipped history. */
-export function seriesOccurrences(
-  plan: PlanResponse,
-  step: PlanStep,
-  rule: Recurrence,
-  tasks: ScheduledTask[],
-  today: string,
-  opts: PlaceOptions = {},
-  newId: () => string = () => crypto.randomUUID(),
-): ScheduledTask[] {
-  const series = seriesKey(plan.id, step.id);
-  const history = tasks.filter((t) => t.seriesId === series && (t.done || t.skipped || t.startedAt));
-  const done = history.filter((t) => t.done).length;
-  const need = Math.max(0, targetCount(rule) - done);
-  const taken = new Set(history.map((t) => t.occurrence));
-  const from = maxDate(rule.start, today);
-  // Expand far enough to cover make-ups beyond `until`.
-  const dates: string[] = [];
-  const base = ruleDates({ ...rule, start: from, count: undefined, until: rule.until }, opts).filter((d) => !taken.has(d));
-  dates.push(...base.slice(0, need));
-  let last = dates.at(-1) ?? history.map((t) => t.occurrence ?? t.date).sort().at(-1) ?? addDays(from, -1);
-  while (dates.length < need) {
-    last = nextRuleDate(rule, last, opts);
-    if (!taken.has(last)) dates.push(last);
-  }
-  const fresh = dates.map<ScheduledTask>((d) => ({
-    id: newId(), planId: plan.id, stepId: step.id, date: d, occurrence: d, seriesId: series,
-    kind: "occurrence", title: step.title, description: step.description, minutes: rule.minutes, done: false,
-  }));
-  return [...history, ...fresh];
-}
-
-// ---------------------------------------------------------------------------
-// Daily reconcile
-
-export interface Move { id: string; from: string; to: string; cause: "overdue" | "ripple" }
-export interface Conflict { milestoneId: string; taskId: string; milestoneDate: string; taskDate: string }
-export interface ReconcileResult {
-  tasks: ScheduledTask[];
-  skipped: string[];
-  madeUp: string[];
-  moves: Move[];
-  conflicts: Conflict[];
-}
-
-function capacityOf(plans: PlanResponse[], planId: string) {
-  const p = plans.find((x) => x.id === planId)?.planning;
-  return { daily: p?.dailyMinutes ?? Infinity, weekdays: p?.weekdays?.length ? p.weekdays : [0, 1, 2, 3, 4, 5, 6] };
-}
-
-const minutesOf = (t: ScheduledTask, plans: PlanResponse[]) => {
-  if (t.minutes !== undefined) return t.minutes;
-  const d = findStep(plans, t.planId, t.stepId)?.step.estimatedDuration ?? "";
-  const h = d.match(/(\d+(?:\.\d+)?)\s*(?:小时|hours?|hrs?|h\b)/i), m = d.match(/(\d+(?:\.\d+)?)\s*(?:分钟|分|minutes?|mins?|m\b)/i);
-  return Math.ceil(Number(h?.[1] || 0) * 60 + Number(m?.[1] || 0)) || 30;
-};
-
-/** Habits: past unfinished runs become skipped, and the series is topped up at its end. */
-function expireHabits(tasks: ScheduledTask[], plans: PlanResponse[], today: string, newId: () => string) {
-  const skipped: string[] = [], madeUp: string[] = [];
-  let out = tasks.map((t) => {
-    if (taskKind(t) === "occurrence" && !t.done && !t.skipped && t.date < today) {
-      skipped.push(t.id);
-      return { ...t, skipped: true };
-    }
-    return t;
-  });
-  for (const series of new Set(out.filter((t) => t.seriesId).map((t) => t.seriesId!))) {
-    const sample = out.find((t) => t.seriesId === series)!;
-    const found = findStep(plans, sample.planId, sample.stepId);
-    const rule = found?.step.recurrence;
-    if (!rule) continue;
-    const runs = out.filter((t) => t.seriesId === series);
-    const need = Math.max(0, targetCount(rule) - runs.filter((t) => t.done).length);
-    const pending = runs.filter((t) => !t.done && !t.skipped);
-    let last = runs.map((t) => t.occurrence ?? t.date).sort().at(-1) ?? today;
-    const taken = new Set(runs.map((t) => t.occurrence));
-    for (let i = pending.length; i < need; i++) {
-      do last = nextRuleDate(rule, maxDate(last, addDays(today, -1)), { allowed: capacityOf(plans, sample.planId).weekdays });
-      while (taken.has(last));
-      taken.add(last);
-      const t: ScheduledTask = { ...sample, id: newId(), date: last, occurrence: last, done: false, skipped: undefined, startedAt: undefined, pinned: undefined, originalDate: undefined };
-      madeUp.push(t.id);
-      out = [...out, t];
-    }
-  }
-  return { tasks: out, skipped, madeUp };
-}
-
-/**
- * Slip overdue sessions to today and ripple forward only what must move:
- * dependents and later sessions of the same source that would now be out of order,
- * and tasks pushed out of a day whose capacity was taken by something that moved in.
- * Done, skipped, pinned, habit runs and milestones never move.
- */
-export function ripple(tasks: ScheduledTask[], plans: PlanResponse[], today: string) {
-  const movable = (t: ScheduledTask) => !t.done && !t.skipped && !t.pinned && taskKind(t) === "session";
-  const occupied: Record<string, number> = {};
-  for (const t of tasks) if (!movable(t) && !t.skipped) occupied[t.date] = (occupied[t.date] ?? 0) + minutesOf(t, plans);
-  const placed = new Map<string, string>();
-  const disturbed = new Set<string>();
-  const lastOfSource = new Map<string, string>();
-  const moves: Move[] = [];
-  const order = tasks.map((t, i) => [t, i] as const).filter(([t]) => movable(t))
-    .sort(([a, i], [b, j]) => a.date.localeCompare(b.date) || i - j);
-  for (const [t] of order) {
-    let earliest = maxDate(t.date, today);
-    for (const id of t.dependsOn ?? []) {
-      const dep = tasks.find((x) => x.id === id);
-      if (dep && !dep.done) earliest = maxDate(earliest, placed.get(dep.id) ?? dep.date);
-    }
-    const source = t.sourceKey ?? `${t.planId}:${t.stepId}`;
-    if (lastOfSource.has(source)) earliest = maxDate(earliest, lastOfSource.get(source)!);
-    const { daily, weekdays } = capacityOf(plans, t.planId);
-    const minutes = minutesOf(t, plans);
-    const fits = (d: string) => (occupied[d] ?? 0) + minutes <= daily;
-    let date = earliest;
-    const mustCheck = earliest !== t.date || disturbed.has(t.date);
-    if (mustCheck) {
-      for (let i = 0; i < 400 && (!weekdays.includes(weekday(date)) || !fits(date)); i++) date = addDays(date, 1);
-    }
-    placed.set(t.id, date);
-    lastOfSource.set(source, date);
-    occupied[date] = (occupied[date] ?? 0) + minutes;
-    if (date !== t.date) {
-      disturbed.add(date);
-      moves.push({ id: t.id, from: t.date, to: date, cause: t.date < today ? "overdue" : "ripple" });
-    }
-  }
-  const next = tasks.map((t) => {
-    const d = placed.get(t.id);
-    return d && d !== t.date ? { ...t, date: d, originalDate: t.originalDate ?? t.date } : t;
-  });
-  return { tasks: next, moves, conflicts: milestoneConflicts(next, plans) };
-}
-
-/** Everything listed before a milestone in its goal must happen on or before the milestone date. */
-export function milestoneConflicts(tasks: ScheduledTask[], plans: PlanResponse[]): Conflict[] {
-  const out: Conflict[] = [];
-  for (const m of tasks.filter((t) => taskKind(t) === "milestone" && !t.done)) {
-    const steps = plans.find((p) => p.id === m.planId)?.phases.flatMap((p) => p.steps.map((s) => s.id)) ?? [];
-    const k = steps.indexOf(m.stepId);
-    for (const t of tasks)
-      if (t.planId === m.planId && taskKind(t) === "session" && !t.done && steps.indexOf(t.stepId) < k && t.date > m.date)
-        out.push({ milestoneId: m.id, taskId: t.id, milestoneDate: m.date, taskDate: t.date });
-  }
-  return out;
-}
-
-export function reconcile(tasks: ScheduledTask[], plans: PlanResponse[], today: string, newId: () => string = () => crypto.randomUUID()): ReconcileResult {
-  const habits = expireHabits(tasks, plans, today, newId);
-  const r = ripple(habits.tasks, plans, today);
-  return { tasks: r.tasks, skipped: habits.skipped, madeUp: habits.madeUp, moves: r.moves, conflicts: r.conflicts };
-}
-
-/** Move one task to a date the user chose: pin it, then ripple its dependents. */
-export function moveTask(tasks: ScheduledTask[], plans: PlanResponse[], id: string, date: string, today: string) {
-  parseLocalDate(date);
-  const moved = tasks.map((t) => (t.id === id ? { ...t, date, pinned: true, originalDate: undefined } : t));
-  return ripple(moved, plans, today);
 }

@@ -1,14 +1,7 @@
 import { DECOMPOSITION_METHOD } from "../../../lib/decomposition.ts";
 import type { PlanResponse, Language } from "../types";
 import { streamOpenRouter, OpenRouterError } from "./openrouter.ts";
-interface TaskContext {
-  duration: string;
-  description?: string;
-  isRecurring?: boolean;
-}
 interface GenOptions {
-  parentContext?: string;
-  parentTaskContext?: TaskContext;
   onPartialUpdate?: (plan: PlanResponse) => void;
   signal?: AbortSignal;
 }
@@ -79,19 +72,6 @@ export async function generateGoalPlan(
 ): Promise<PlanResponse> {
   const apiKey = process.env.OPENROUTER_API_KEY;
   if (!apiKey) throw new OpenRouterError("请先配置 OPENROUTER_API_KEY。");
-  const parentContextInfo = options.parentContext
-    ? `CONTEXT: This goal is a sub-component of a larger objective: "${options.parentContext}".`
-    : "CONTEXT: This is a Root Level objective.";
-
-  let timeConstraintInfo = "";
-  if (options.parentTaskContext) {
-    timeConstraintInfo = `
-      CRITICAL CONSTRAINTS:
-      1. TOTAL DURATION LIMIT: The entire plan must fit within "${options.parentTaskContext.duration}".
-      2. SCOPE: Bound by parent task description: "${options.parentTaskContext.description || "N/A"}".
-      ${options.parentTaskContext.isRecurring ? "3. RECURRENCE: This defines the routine for a single cycle of the parent task." : ""}
-      `;
-  }
 
   const langInstruction =
     language === "zh"
@@ -102,8 +82,6 @@ export async function generateGoalPlan(
   const adaptivePrompt = `
     Act as a Strategic Architect using **FIRST PRINCIPLES THINKING**.
     User Goal: "${goal}"
-    ${parentContextInfo}
-    ${timeConstraintInfo}
     ${langInstruction}
 
     SHARED DECOMPOSITION METHOD: ${DECOMPOSITION_METHOD}
@@ -114,34 +92,32 @@ export async function generateGoalPlan(
     3. **Rebuild from Ground Up**: Construct a protocol based *only* on these fundamental components.
     4. **Optimize for Efficiency**: Find the most direct path between the current state and the goal state, ignoring convention.
 
-    --- DECISION LOGIC (MACRO vs MICRO) ---
+    --- STRUCTURE: A PATH OF CHAPTERS ---
+    The plan is walked one chapter at a time and one day at a time, so do NOT plan the whole road in detail.
 
-    **CASE A: MACRO STRATEGY (Strategic/High-Level)**
-    - TRIGGER: If the goal takes **MORE THAN 24 HOURS**, requires learning, or complex assembly.
-    - STRUCTURE: 
-       1. **Phases**: Group steps into logical Phases.
-       2. **Steps**: MIXED DURATIONS ALLOWED. 
-          - **Simple Steps**: Use **HOURS**.
-          - **Complex Steps**: Use **DAYS** or **WEEKS**.
-       3. **'isBreakable'**: **TRUE** for most steps.
+    **CASE A: A GOAL THAT TAKES MORE THAN A DAY**
+    1. **Phases are chapters**: 3 to 6 chapters in order. Each chapter has:
+       - title: short;
+       - outcome: ONE sentence, an observable pass criterion ("能不停跑完 5 公里", not "提高耐力");
+       - estimatedDays: a realistic integer;
+       - description: one line on why this chapter comes here.
+    2. **Only the FIRST chapter has steps.** All later chapters MUST have steps: []. They will be detailed when reached, using what actually happened.
+    3. **Steps of the first chapter are checkpoints**: 3 to 6 concrete results that together meet the chapter's outcome. Each is reachable within a few days.
+       - One-off checkpoint: frequency "" and times 0.
+       - Practice that must repeat (drills, review, rehearsal): its own step with the cadence in words in frequency ("每周一次", "每周三次", "每天") and times = the total number of runs YOU judge necessary to reach the result (e.g. 5). Decide the number; the user will not adjust it.
+       - estimatedDuration: total focused effort. isBreakable: false for anything of 1 hour or less (one sitting); true for anything bigger. Bigger checkpoints are split into one-hour pieces later, when they are reached, so do not split them here.
 
-    **CASE B: MICRO STRATEGY (Tactical/Execution)**
-    - TRIGGER: If the goal is a specific task (< 24 HOURS) or has a strict "TOTAL DURATION LIMIT" (e.g. "1 Hour").
-    - STRUCTURE:
-       1. **Phases**: Return exactly ONE Phase named "Execution Protocol" (or "执行流程").
-       2. **Steps**: Must be **HOURS** or **MINUTES**.
-       3. **'isBreakable'**: MUST be **FALSE**.
+    **CASE B: A TASK SHORTER THAN A DAY**
+    Return exactly ONE chapter named "执行流程" (or "Execution Protocol") with the concrete steps in HOURS or MINUTES, isBreakable false, frequency "", times 0, estimatedDays 1.
 
-    **OVERRIDE RULE:**
-    If a "TOTAL DURATION LIMIT" is provided, you MUST strictly respect it.
 
     --- CONTENT REQUIREMENTS ---
     - **Goal Title**: Simplify the user's input into a concise, punchy title (max 5-7 words).
-    - **Summary**: Explain the "First Principles" logic. Why is this the most efficient path? What fundamental truth is this based on?
-    - **Motivational Quote**: Provide a quote about that fits the context.
-    - **Steps**: Be actionable, direct, and non-bureaucratic.
+    - **Summary**: Explain the "First Principles" logic in two sentences. Why is this the most efficient path?
+    - **Motivational Quote**: A short quote that fits the context.
+    - **Steps**: Actionable, direct, and non-bureaucratic.
 
-    Every step ID must be unique across all phases. Return an empty frequency string for non-recurring phases.
+    Every step ID must be unique across all phases.
     GENERATE THE JSON NOW based on this First Principles analysis.
   `;
 
