@@ -14,7 +14,9 @@ import {
   type DailySettings,
 } from "@/lib/daily-plan";
 import { Button } from "./ui/button";
-import { CalendarRange, Check, Loader2, RotateCcw } from "lucide-react";
+import { CalendarRange, Check, Loader2, Repeat, RotateCcw } from "lucide-react";
+import { defaultSettings, describeSettings } from "@/lib/defaults";
+import { minutesFromText, parseFrequency, stepKind } from "@/lib/scheduler";
 import { toast } from "sonner";
 const WEEKDAYS = [
   { value: 1, label: "一" },
@@ -25,20 +27,13 @@ const WEEKDAYS = [
   { value: 6, label: "六" },
   { value: 0, label: "日" },
 ];
-function initialSettings(): DailySettings {
-  const today = new Date(),
-    end = new Date(today);
-  end.setDate(end.getDate() + 13);
-  return {
-    startDate: localDate(today),
-    endDate: localDate(end),
-    mode: "rolling",
-    dailyMinutes: 60,
-    taskMinutes: 30,
-    weekdays: [1, 2, 3, 4, 5, 6, 0],
-  };
-}
-export function DailyPlanBuilder({ plan }: { plan: PlanResponse }) {
+/**
+ * Goal → plan with as few decisions as possible: settings are inferred (see lib/defaults),
+ * shown as one sentence, and only opened on request. Right after an AI breakdown the preview
+ * starts by itself; confirming is the only required step. Habits are scheduled from their
+ * wording on the same click.
+ */
+export function DailyPlanBuilder({ plan, autoStart = false, onAutoStarted }: { plan: PlanResponse; autoStart?: boolean; onAutoStarted?: () => void }) {
   const pending = useRef<AbortController | null>(null);
   useEffect(
     () => () => {
@@ -49,10 +44,20 @@ export function DailyPlanBuilder({ plan }: { plan: PlanResponse }) {
   const router = useRouter(),
     tasks = useStore((s) => s.tasks),
     plans = useStore((s) => s.plans),
-    apply = useStore((s) => s.applyDailyPlan);
+    apply = useStore((s) => s.applyDailyPlan),
+    setStepKind = useStore((s) => s.setStepKind);
   const [settings, setSettings] = useState<DailySettings>(
-      () => plan.planning ? { ...plan.planning, mode: plan.planning.mode ?? "rolling", taskMinutes: plan.planning.taskMinutes ?? Math.min(30, plan.planning.dailyMinutes) } : initialSettings(),
+      () => {
+        const fresh = defaultSettings(plan, useStore.getState().plans);
+        const p = plan.planning;
+        if (!p) return fresh;
+        // Keep the user's own budget; move a window that already ended to start today.
+        const stale = p.endDate < fresh.startDate;
+        return { ...p, mode: p.mode ?? "rolling", taskMinutes: p.taskMinutes ?? Math.min(30, p.dailyMinutes),
+          ...(stale ? { startDate: fresh.startDate, endDate: fresh.endDate } : {}) };
+      },
     ),
+    [adjusting, setAdjusting] = useState(false),
     [draft, setDraft] = useState<DailyDraft | null>(null),
     [loading, setLoading] = useState(false),
     [error, setError] = useState("");
@@ -62,6 +67,16 @@ export function DailyPlanBuilder({ plan }: { plan: PlanResponse }) {
   const existing = tasks.filter((t) => t.planId === plan.id),
     completed = existing.filter((t) => t.done),
     remaining = remainingStepIds(plan, tasks);
+  // Habit steps without a rule yet, and the rule their wording implies (null = the user must pick).
+  const pendingHabits = plan.phases.flatMap((phase) => phase.steps
+    .filter((st) => stepKind(st, phase) === "habit" && !st.recurrence)
+    .map((st) => ({ step: st, rule: parseFrequency([phase.frequency, st.title, st.description].filter(Boolean).join(" "), minutesFromText(st.estimatedDuration), settings.startDate, settings.endDate) })));
+  const autoHabits = pendingHabits.filter((h) => h.rule);
+  function scheduleHabits() {
+    for (const h of autoHabits) {
+      try { setStepKind(plan.id, h.step.id, { kind: "habit", recurrence: h.rule! }); } catch { /* left for the step's own control */ }
+    }
+  }
   const validationError = useMemo(() => {
     if (!draft) return "";
     try {
@@ -115,6 +130,18 @@ export function DailyPlanBuilder({ plan }: { plan: PlanResponse }) {
       setLoading(false);
     }
   }
+  const started = useRef(false);
+  const preview = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!autoStart || started.current) return;
+    started.current = true;
+    onAutoStarted?.();
+    if (remaining.length && !existing.length) void generate();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoStart]);
+  useEffect(() => {
+    if (draft && started.current) preview.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [draft]);
   const days = draft
     ? [...new Set(draft.actions.map((a) => a.date))].sort()
     : [];
@@ -144,12 +171,17 @@ export function DailyPlanBuilder({ plan }: { plan: PlanResponse }) {
       </header>
 
       {(remaining.length > 0 || draft) && (
-        <p className="max-w-2xl text-sm text-muted-foreground">
-          把还没排的 <strong className="text-ink">{remaining.length}</strong> 个行动拆成每天做得完的小事，排进日历。先出预览，你确认后才会写进去。
+        <p className="max-w-2xl text-muted-foreground">
+          把 <strong className="text-ink">{remaining.length}</strong> 个行动拆成每天做得完的小事：
+          <span className="text-ink">{describeSettings(settings)}</span>。{" "}
+          {!adjusting && (
+            <button type="button" onClick={() => setAdjusting(true)} disabled={loading}
+              className="font-semibold text-ink underline decoration-dotted underline-offset-4 hover:text-paddle">调整</button>
+          )}
         </p>
       )}
 
-      {(remaining.length > 0 || draft) && <fieldset disabled={loading} className="max-w-3xl space-y-4 text-lg leading-[2.4] text-muted-foreground">
+      {(remaining.length > 0 || draft) && adjusting && <fieldset disabled={loading} className="max-w-3xl space-y-4 text-lg leading-[2.4] text-muted-foreground">
         <p>
           从{" "}
           <input aria-label="开始日期" type="date" value={settings.startDate}
@@ -223,6 +255,11 @@ export function DailyPlanBuilder({ plan }: { plan: PlanResponse }) {
           {remaining.length > 0 && existing.length > 0 && !loading && (
             <span className="text-sm text-muted-foreground">会替换还没做的日程，做完的保留</span>
           )}
+          {!remaining.length && autoHabits.length > 0 && (
+            <Button variant="paddle" size="lg" onClick={() => { scheduleHabits(); toast.success(`${autoHabits.length} 个习惯已排进日历`); }}>
+              <Repeat /> 把 {autoHabits.length} 个习惯排进日历
+            </Button>
+          )}
           {!remaining.length && plan.phases.some((p) => p.steps.length) && (
             <span className="text-sm text-muted-foreground">单次行动都排好了 ✓</span>
           )}
@@ -242,10 +279,11 @@ export function DailyPlanBuilder({ plan }: { plan: PlanResponse }) {
       )}
 
       {draft && (
-        <div className="space-y-8">
+        <div ref={preview} className="space-y-8 scroll-mt-24">
           <div className="max-w-3xl space-y-2">
             <p className="text-sm tabular-nums text-muted-foreground">
               <strong className="text-ink">{draft.actions.length}</strong> 个行动 · <strong className="text-ink">{days.length}</strong> 天 · <strong className="text-ink">{planned}</strong>/{draft.capacityMinutes} 分钟
+              {autoHabits.length > 0 && <> · 另有 <strong className="text-ink">{autoHabits.length}</strong> 个习惯按频率排入</>}
             </p>
             {draft.horizon && (
               <div className="border-l-2 border-paddle pl-4 text-sm space-y-1">
@@ -326,6 +364,7 @@ export function DailyPlanBuilder({ plan }: { plan: PlanResponse }) {
               onClick={() => {
                 try {
                   apply(plan.id, draft);
+                  scheduleHabits();
                   toast.success("已排进日程");
                   router.push("/plan");
                 } catch (e) {

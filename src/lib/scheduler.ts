@@ -22,6 +22,12 @@ const weekday = (date: string) => parseLocalDate(date).getDay();
 const mondayOf = (date: string) => addDays(date, -((weekday(date) + 6) % 7));
 const maxDate = (a: string, b: string) => (a > b ? a : b);
 
+/** "30分钟" / "1.5 小时" → minutes; 30 when unknown. */
+export function minutesFromText(text: string) {
+  const h = text.match(/(\d+(?:\.\d+)?)\s*(?:小时|hours?|hrs?|h\b)/i), m = text.match(/(\d+(?:\.\d+)?)\s*(?:分钟|分|minutes?|mins?|m\b)/i);
+  return Math.ceil(Number(h?.[1] || 0) * 60 + Number(m?.[1] || 0)) || 30;
+}
+
 export function stepKind(step: PlanStep, phase?: PlanPhase): WorkKind {
   if (step.kind) return step.kind;
   if (step.milestoneDate) return "milestone";
