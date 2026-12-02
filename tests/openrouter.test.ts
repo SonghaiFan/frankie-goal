@@ -5,6 +5,7 @@ import {
   OpenRouterError,
 } from "../src/features/goals/server/openrouter.ts";
 import { generateGoalPlan } from "../src/features/goals/server/generate.ts";
+import { validIntake } from "../src/features/goals/intake.ts";
 const frame = (content: string) =>
   `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\r\n\r\n`;
 function response(sse: string) {
@@ -92,7 +93,7 @@ test("mid-stream provider errors, length limits and truncated connections fail r
     );
   }
 });
-test("goal generation preserves partial/final identity and language", async (t) => {
+test("goal generation preserves partial/final identity and uses confirmed context", async (t) => {
   const previousKey = process.env.OPENROUTER_API_KEY,
     previousModel = process.env.OPENROUTER_MODEL;
   process.env.OPENROUTER_API_KEY = "test-key";
@@ -126,6 +127,7 @@ test("goal generation preserves partial/final identity and language", async (t) 
   );
   const partials: string[] = [];
   const plan = await generateGoalPlan("整理素材", "zh", {
+    context: "已有三个项目\n每周五小时",
     onPartialUpdate: (plan) => partials.push(plan.id),
   });
   assert.equal(plan.goal, raw.goal);
@@ -133,4 +135,15 @@ test("goal generation preserves partial/final identity and language", async (t) 
   assert.ok(partials.every((id) => id === plan.id));
   assert.match(sentPrompt, /整理素材/);
   assert.match(sentPrompt, /CHINESE/);
+  assert.match(sentPrompt, /User-confirmed context.*已有三个项目/);
+  assert.match(sentPrompt, /每周五小时/);
+});
+
+test("coach intake requires alternating turns and a nonempty user answer", () => {
+  const user = { role: "user", text: "我想做一个作品集" };
+  const coach = { role: "coach", text: "你现在有哪些素材？" };
+  assert.equal(validIntake([user, coach, { ...user, text: "三个项目" }], "zh"), true);
+  assert.equal(validIntake([user, coach], "zh"), false);
+  assert.equal(validIntake([user, user, user], "zh"), false);
+  assert.equal(validIntake([{ ...user, text: "  " }], "zh"), false);
 });
