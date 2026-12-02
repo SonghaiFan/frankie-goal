@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { CopyTaskPrompt } from "./CopyTaskPrompt";
 import { Repeat, X } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { dayItems, findPath, isStale, streak } from "@/lib/days";
@@ -77,6 +78,7 @@ export function DayList({ date, planId, onAllDone, readOnly }: { date: string; p
             </div>
           )}
         </div>
+        <CopyTaskPrompt compact plan={plan} stepId={t.stepId} title={title} description={t.description} acceptance={t.acceptance} />
         {editable && !t.done && !t.skipped && (t.seriesId ? (
           <button onClick={() => skip(t.id)} title="这次跳过，补在最后" className="p-1 text-xs text-muted-foreground opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-ink">跳过</button>
         ) : (

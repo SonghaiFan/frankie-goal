@@ -32,7 +32,7 @@ export default function TodayPage() {
                   const chapter = currentChapter(plan);
                   return (
                     <section key={plan.id} aria-label={plan.goal} className="space-y-4">
-                      <header className="flex items-baseline gap-3">
+                      <header className="flex flex-wrap items-baseline gap-3">
                         <Link href={`/?goal=${plan.id}`} className="text-lg font-bold tracking-tight hover:text-paddle">{plan.goal}</Link>
                         {chapter && <span className="text-sm text-muted-foreground">{chapter.title}</span>}
                       </header>

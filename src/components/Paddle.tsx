@@ -12,7 +12,7 @@ export type SlapKind = "swat" | "stamp" | "hang";
 const COUNT_KEY = "frankie-goal:slaps";
 const today = () => new Date().toISOString().slice(0, 10);
 
-export const SWAT_QUIPS = ["啪！醒了。", "啪！拖延 −1。", "啪！先动 5 分钟再说。", "啪！借口已没收。", "啪！好，开工。"];
+export const SWAT_QUIPS = ["啪！醒了。", "啪！拖延 −1。", "啪！先动 25 分钟再说。", "啪！借口已没收。", "啪！好，开工。"];
 export const STAMP_QUIPS = ["这一板子，免了。", "做完了。板子表示失业。", "G♥AL：今天的这一件。"];
 export const HANG_QUIPS = ["板子先挂起来，明天见。", "今天到这里。进度不清零，板子也不记仇。"];
 

@@ -5,8 +5,8 @@
   "kind": "online",
   "app_url": "https://frankie-goal.vercel.app",
   "vercel_project": "frankie-goal",
-  "accent": "#536ab0",
-  "tint": "#f4f5fa",
+  "accent": "#D7282F",
+  "tint": "#f4f2ee",
   "category": {
     "en": "Plans / Begin",
     "zh": "计划 / 开始"
@@ -25,21 +25,40 @@
   },
   "media": [
     {
-      "src": "docs/readme/assets/ui.png",
+      "src": "site/assets/chapters-current.png",
       "caption": {
-        "en": "Current product interface and original assets.",
-        "zh": "项目真实界面或原始素材。"
+        "en": "Manual demo goal, chapter and30-minute checkpoint.",
+        "zh": "手动演示目标、章节及30分钟关卡。"
       },
-      "crop": [
-        222,
-        100,
-        1298,
-        486
-      ],
-      "source_size": [
-        1708,
-        1245
-      ]
+      "captured_on": "2026-12-02",
+      "note": "Actual public app, explicitly labelled manual demo; no AI answer shown."
+    },
+    {
+      "src": "site/assets/plan-current.png",
+      "caption": {
+        "en": "One manually sized action in the daily plan.",
+        "zh": "每日计划中的手动估时行动。"
+      },
+      "captured_on": "2026-12-02",
+      "note": "Actual public app, explicitly labelled manual demo; no AI answer shown."
+    },
+    {
+      "src": "site/assets/home-2026-12.png",
+      "caption": {
+        "en": "Current goal entry screen.",
+        "zh": "当前目标输入页面。"
+      },
+      "captured_on": "2026-12-02",
+      "note": "Actual public app, explicitly labelled manual demo; no AI answer shown."
+    },
+    {
+      "src": "site/assets/demo.gif",
+      "caption": {
+        "en": "Actual manual creation and adding a30-minute checkpoint; sampled and retimed.",
+        "zh": "真实手动创建及添加30分钟关卡；已抽帧并调整播放速度。"
+      },
+      "captured_on": "2026-12-02",
+      "note": "Actual public app, explicitly labelled manual demo; no AI answer shown."
     }
   ],
   "art_note": {

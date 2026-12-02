@@ -13,6 +13,7 @@ import {
   activeRepeats, isCleared, leavesOf, stepInPlan, chapterCleared, chapterProgress, checkpoints, currentChapter, dayItems, inPlan, isHabit, needsPlanning, toSteps,
 } from "@/lib/days";
 import { ask } from "@/lib/ask";
+import { CopyTaskPrompt } from "./CopyTaskPrompt";
 import PlanStepItem from "@/features/goals/components/PlanStepItem";
 import { DayList } from "./DayList";
 import { AutoDay } from "./AutoDay";
@@ -90,12 +91,13 @@ export function GoalDay({ plan }: { plan: PlanResponse }) {
     <div className="space-y-6">
       {items.length > 0 && (
         <div className="space-y-1">
+          <p aria-live="polite" className="text-xs text-muted-foreground">今日完成 {items.filter(t => t.done && !t.skipped).length}/{items.filter(t => !t.skipped).length}</p>
           <DayList date={today} planId={plan.id} />
         </div>
       )}
       {next}
       <UpcomingRepeats plan={plan} />
-      {chapter && !chapterCleared(chapter) && items.length > 0 && <Checkpoints plan={plan} chapter={chapter} />}
+      {chapter && items.length > 0 && <Checkpoints plan={plan} chapter={chapter} />}
     </div>
   );
 }
@@ -220,7 +222,7 @@ export function ChapterPath({
         const last = i === chapters.length - 1;
         const open = current || peek === phase.id;
         return (
-          <li key={phase.id || `chapter-${i}`} className="group/ch relative flex gap-5 pb-10">
+          <li key={phase.id || `chapter-${i}`} className="group/ch relative flex gap-2 sm:gap-5 pb-10">
             {!last && <span aria-hidden className={`absolute left-[19px] top-10 bottom-0 w-0.5 ${status === "done" || status === "skipped" ? "bg-ink" : "bg-ink/10"}`} />}
             <div className="w-10 shrink-0 flex justify-center">
               {status === "done" ? <span className={`${dot} h-8 w-8 mt-1 bg-ink text-paper`}><Check size={16} strokeWidth={3} /></span> :
@@ -230,7 +232,7 @@ export function ChapterPath({
             </div>
             <div className="min-w-0 flex-1 pt-1">
               <button type="button" disabled={current} onClick={() => setPeek(peek === phase.id ? null : phase.id)}
-                className={`flex w-full items-baseline gap-2 text-left ${current ? "cursor-default" : "hover:text-ink"}`}>
+                className={`flex w-full flex-wrap items-baseline gap-2 text-left ${current ? "cursor-default" : "hover:text-ink"}`}>
                 <span className={`${current ? "text-2xl md:text-3xl font-extrabold tracking-tight" : "text-base font-semibold"} ${status === "locked" ? "text-ink/40" : ""}`}>
                   {phase.title}
                 </span>
@@ -256,6 +258,7 @@ export function ChapterPath({
                             planned={plannedLabel(stepInPlan(plan, step, tasks, today), today)}
                             onBreakdown={onBreakdown} child={childOf?.(step.id) ?? splitProgress(step)}
                             action={<>
+                              <CopyTaskPrompt compact plan={plan} stepId={step.id} title={step.title} />
                               {stepAction?.(step)}
                               {/* Read-only here: checkpoints are cleared in the plan. */}
                               {!habit && isCleared(step) && (

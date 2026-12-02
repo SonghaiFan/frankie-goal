@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { CopyTaskPrompt } from "./CopyTaskPrompt";
 import Link from "next/link";
 import { Check } from "lucide-react";
 import { toast } from "sonner";
@@ -12,26 +13,62 @@ import { planDay } from "./AutoDay";
 import { Button } from "./ui/button";
 import { PaddleMark, usePaddle } from "./Paddle";
 
-function FiveMinutes() {
-  const [start] = useState(() => Date.now());
-  const [now, setNow] = useState(start);
+function StartScreen({ focus, title, onLeave, onFinish }: {
+  focus: FocusSession; title: string; onLeave: () => void; onFinish: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [now, setNow] = useState(Date.now);
   useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(id);
+    const element = dialog.current!;
+    element.showModal();
+    const id = window.setInterval(() => setNow(Date.now()), 250);
+    return () => { window.clearInterval(id); element.close(); };
   }, []);
-  const left = Math.max(0, 300 - Math.floor((now - start) / 1000));
-  if (!left) return <span role="status" className="ml-2 normal-case tracking-normal text-ink">· 5 分钟到了，任务进度保留。</span>;
-  return <span className="ml-2 tabular-nums">· {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}</span>;
+  const left = Math.max(0, Math.ceil((focus.endsAt - now) / 1000));
+  useEffect(() => { if (!left) onLeave(); }, [left, onLeave]);
+  return (
+    <dialog ref={dialog} className="task-start-screen" aria-labelledby="start-title"
+      onCancel={(event) => { event.preventDefault(); onLeave(); }}>
+      <div className="task-start-content">
+        <h2 id="start-title">{title}</h2>
+        {focus.action && focus.action !== title && <p>{focus.action}</p>}
+        <time role="timer" aria-label="开工倒计时">{Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}</time>
+        <div className="flex flex-wrap justify-center gap-4">
+          <button onClick={onLeave}>已进入状态</button>
+          <button onClick={onFinish}>确认整项完成</button>
+        </div>
+      </div>
+    </dialog>
+  );
+}
+
+type FocusSession = { taskId: string; action: string; endsAt: number };
+const sessionKey = "frankie-goal.pomodoro";
+
+function restoreFocus(): FocusSession | null {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(sessionKey) || "null");
+    return saved && typeof saved.taskId === "string" && typeof saved.action === "string" &&
+      Number.isFinite(saved.endsAt) && saved.endsAt > Date.now() ? saved : null;
+  } catch {
+    return null;
+  }
 }
 
 export function NextAction() {
   const tasks = useStore((s) => s.tasks), plans = useStore((s) => s.plans);
   const start = useStore((s) => s.startTask), toggle = useStore((s) => s.toggleTask);
-  const [session, setSession] = useState<{ taskId: string; action: string } | null>(null);
-  const [preparing, setPreparing] = useState(false);
+  const [session, setSession] = useState<FocusSession | null>(restoreFocus);
+  useEffect(() => {
+    try {
+      if (session) sessionStorage.setItem(sessionKey, JSON.stringify(session));
+      else sessionStorage.removeItem(sessionKey);
+    } catch { /* Storage is optional for the running timer. */ }
+  }, [session]);
+
   const [advancing, setAdvancing] = useState(false);
   const [lastQuip, setLastQuip] = useState("");
-  const [shake, setShake] = useState(0);
+
   const paddle = usePaddle();
   const today = localDate(new Date());
   const task = nextAction(tasks, today);
@@ -94,32 +131,40 @@ export function NextAction() {
   const description = task.description || step?.description || "";
   const estimate = step?.estimatedDuration || (task.minutes ? `${task.minutes} 分钟` : "");
 
-  async function beginFocus() {
-    if (!task || preparing) return;
-    setPreparing(true);
-    try {
-      const fallback = task.startedAt
-        ? "打开上次的记录，从停下的位置接着做一小项，留下一个可见的结果。"
-        : "按任务说明选最小的一项，先做出第一条记录、第一版草稿或第一次尝试。";
-      const action = await fetchFocusAction({ title, description, started: Boolean(task.startedAt) }).catch(() => fallback);
-      const current = nextAction(useStore.getState().tasks, localDate(new Date()));
-      if (current?.id !== task.id) return;
-      start(task.id);
-      setSession({ taskId: task.id, action });
-      setShake((n) => n + 1);
-      setLastQuip(paddle.play("swat"));
-    } finally {
-      setPreparing(false);
-    }
+  function beginFocus(item: NonNullable<typeof task>) {
+    if (item.startedAt) return;
+    const parent = plans.find(p => p.id === item.planId);
+    const node = parent && findPath(parent, item.stepId)?.path.at(-1);
+    const name = item.title || node?.title || "下一步";
+    const details = item.description || node?.description || "";
+    start(item.id);
+    setLastQuip("");
+    setSession({ taskId: item.id, action: details, endsAt: Date.now() + 25 * 60_000 });
+    void fetchFocusAction({ title: name, description: details, started: false })
+      .then(action => setSession(current => current?.taskId === item.id ? { ...current, action } : current))
+      .catch(() => { /* Keep the task's original instructions. */ });
+  }
+
+  function finishTask() {
+    const current = useStore.getState().tasks.find(item => item.id === task?.id);
+    if (!current || current.done || current.skipped) return;
+    toggle(current.id);
+    setSession(null);
+    const next = nextAction(useStore.getState().tasks, localDate(new Date()));
+    if (next && !next.startedAt) beginFocus(next);
+    else setLastQuip(paddle.play("stamp"));
   }
 
   return (
-    <section aria-label="今天先做这一件" key={shake} className={`relative ${shake ? "slap-shake" : ""}`}>
+    <section aria-label="今天先做这一件" className="relative">
       {paddle.overlay}
+      {focus && <StartScreen key={focus.taskId} focus={focus} title={title}
+        onLeave={() => { setSession(null); setLastQuip("按自己的节奏继续，做完后确认即可。"); }}
+        onFinish={finishTask} />}
       <p className="text-xs font-bold uppercase tracking-widest text-paddle">
-        {focus ? <>这 5 分钟 <FiveMinutes key={task.id} /></> : "今天先做这一件"}
+        {task.startedAt ? "正在做" : "今天先做这一件"}
       </p>
-      <h2 className="mt-2 pr-24 text-3xl md:text-5xl font-extrabold tracking-tight leading-[1.1]">{title}</h2>
+      <h2 className="mt-2 text-3xl md:text-5xl font-extrabold tracking-tight leading-[1.1]">{title}</h2>
       <Link href={`/?goal=${task.planId}`} className="mt-2 inline-block text-sm text-muted-foreground hover:text-ink">
         {plan?.goal}
       </Link>
@@ -132,24 +177,12 @@ export function NextAction() {
       {!focus && task.acceptance && <p className="mt-2 text-sm text-muted-foreground">完成标准：{task.acceptance}</p>}
       <p role="status" aria-live="polite" className="mt-4 min-h-5 text-sm font-bold text-paddle">{quip}</p>
       <div className="mt-3 flex flex-wrap items-center gap-3">
-        {focus ? (
-          <Button variant="paddle" size="lg"
-            onClick={() => { setSession(null); setLastQuip(paddle.play("hang", "这轮专注结束，整项任务还在清单里。")); }}>
-            结束这轮专注
-          </Button>
+        {task.startedAt ? (
+          <Button variant="paddle" size="lg" onClick={finishTask}><Check /> 确认整项完成</Button>
         ) : (
-          <>
-            <Button variant="paddle" size="lg" className="px-7" disabled={preparing} onClick={() => void beginFocus()}>
-              {preparing ? "正在提取起步动作…" : task.startedAt ? "再做 5 分钟" : "先做 5 分钟"}
-            </Button>
-            {task.startedAt && (
-              <Button variant="ghost" size="lg" disabled={preparing}
-                onClick={() => { toggle(task.id); setSession(null); setLastQuip(paddle.play("stamp")); }}>
-                <Check /> 标记整项完成
-              </Button>
-            )}
-          </>
+          <Button variant="paddle" size="lg" onClick={() => beginFocus(task)}>开始行动 · 25 分钟</Button>
         )}
+        <CopyTaskPrompt plan={plan} stepId={task.stepId} title={title} description={description} acceptance={task.acceptance} />
       </div>
     </section>
   );

@@ -1,53 +1,39 @@
-# Goal introduction maintenance / 介绍页维护
+# Frankie Goal story maintenance
 
-The introduction is a separate static site. English is `/`; Chinese is `/zh/`. The product currently labels itself **franklin-goal**, while the repository remains `frankie-goal`. Do not rename the app as part of an introduction update.
+The introduction is a separate static story page. English is `/`, Chinese is `/zh/`. The current pass is source-led editorial content, with one genuine app visual opening and one app action. It does not recreate the app's operation.
 
-介绍页是独立静态站点，英文为根路径，中文为 `/zh/`。当前产品界面名为 **franklin-goal**，仓库名仍为 `frankie-goal`；不要因为更新介绍页而更改应用品牌。
-
-## Build and preview / 构建预览
+## Build
 
 ```sh
 python3 site/build.py --out _site
-python3 -m http.server 8300 --bind 127.0.0.1 --directory _site
+python3 -m http.server 8352 --bind 127.0.0.1 --directory _site
 ```
 
-Check `/` and `/zh/` at desktop and phone widths. Confirm no horizontal overflow, readable hero crop, all images loading, keyboard focus and working `#use` / `#start` links. No Node app build, API key or environment file is needed for this static build. The existing `.github/workflows/pages.yml` publishes `_site`.
+The existing Pages workflow publishes `_site`. No app runtime or model configuration is needed for this build.
 
-同时检查中英文的桌面与手机布局、图片、键盘焦点，以及 `#use` / `#start` 链接。静态构建不需要应用构建、API key 或环境文件。
+## Sources of truth
 
-## Which assets to refresh / 哪些素材需要替换
+- `RESEARCH.md`: confirmed / inference / unknown ledger, exact owning branch/revision and provenance boundaries. Research this first when runtime behavior changes.
+- `redesign.py`: current EN/Chinese story copy, accessible static figure, one-image opening, source excerpt emission and metadata.
+- `landing.css`: reading layout, product image crop, responsive/dark/reduced-motion/focus states.
+- `DESIGN.md`: independent design rationale.
+- `project.json`: actual app, repository and Pages URLs.
+- `build.py`: existing bilingual metadata, approved assets and family navigation; applies the story renderer afterward.
 
-All current screenshots are actual browser captures at 1468×1247, taken on 2026-11-06. They show a clearly labelled manual sample, never an invented AI response. Save originals without painting over the app. The hero uses a CSS crop of `planning-current.png`; full captures remain linked in the gallery.
+`content.json` and `style.css` are historical compatibility inputs to the original renderer. They are not the current visible article. `landing.json` / `landing.js` belong to the prior walkthrough design and are not loaded by the story.
 
-| File under `site/assets/` | Capture flow | Replace after changes to |
-| --- | --- | --- |
-| `home-current.png` | Open a fresh Goal app origin with no records | `src/app/page.tsx`, `AppNavigation.tsx`, entry form/branding |
-| `planning-current.png` | Create “Sample: publish a small portfolio” manually, add “Sample: choose three portfolio projects”, estimate30minutes | `DailyPlanBuilder.tsx`, plan settings, phase display |
-| `next-current.png` | Expand manual scheduling, choose today, add the step, open `/plan` | `NextAction.tsx`, `src/app/plan/page.tsx` |
-| `focus-current.png` | Click “先做5分钟” on that sample | start/pause/completion interaction |
-| `calendar-current.png` | Expand “查看时间日历” | `TimeBlockView.tsx`, `TimeBlock.tsx`, time-block editing |
-| copied `docs/readme/banner.png` | Existing approved banner; no redraw in this build | banner assets/version |
-| copied `docs/readme/assets/frankie.svg` | Existing family signature | signature changes |
+## Source excerpts
 
-使用新浏览器来源或没有个人记录的测试环境。只创建清楚标注的示例目标；不要截图真实私人目标，不要为了补图调用付费 AI。截图后删除自己新建的示例，保留原先的数据。若刷新需要 AI 结果，请先取得允许并使用明确标注的非私人示例；不要把手动样例伪装成 AI 结果。
+The researched implementation is on `feat/day-by-day-chapters`, currently pinned by `RESEARCH_REVISION` in `redesign.py`. The source is not assumed to exist on `main`, and no unverified remote commit is linked. The builder reads selected code from the pinned local Git object and emits inert `sources/{model,planning,state,ai}.txt`. These contain implementation code only, with no environment file or user data. Before changing the revision, recheck every claim and excerpt against the new owning source.
 
-## Content source map / 内容核对来源
+## Media
 
-Edit both languages in `site/content.json`, not README-derived text. Match the current app palette/type/radii in `site/style.css`; layout and metadata are in `site/build.py`.
+The opening references `site/assets/chapters-current.png` (1720×1224) and responsive `chapters-mobile.png` (390×844). Both are authentic earlier manual examples; the caption gives their capture date. The original images remain unmodified; CSS crops away unrelated lower-page/development chrome. Retain approved `docs/readme/assets/frankie.svg` and `public/` product assets.
 
-- Brand/tokens: `src/components/AppNavigation.tsx`, `tailwind.config.ts`, `src/app/globals.css`.
-- Goal/manual step flow: `src/app/page.tsx`, `src/features/goals/components/PlanDisplay.tsx`.
-- Goal hierarchy and provenance: `src/lib/decomposition.ts`.
-- Rolling/strict planning, budget, action granularity and editable preview: `src/components/DailyPlanBuilder.tsx`, `src/lib/daily-plan.ts`, `src/app/api/daily-plan/route.ts`.
-- Start eligibility and resumed work: `src/lib/next-action.ts`, `src/components/NextAction.tsx`.
-- Time-block notes/status/tags and scheduled actions: `TimeBlockView.tsx`, `TimeBlockDialog.tsx`, `ScheduledTasks.tsx`.
-- Local storage, import variants and replace behavior: `src/lib/store.ts`, `src/lib/goal-data.ts`, `src/components/DataControls.tsx`.
-- Online context and provider requirements: `src/features/goals/client.ts`, `src/features/goals/server/openrouter.ts`, API routes. Never copy `.env` values into the intro.
+There is exactly one `main img`. Do not add a screenshot gallery, embedded app, walkthrough tabs, sample task controls or GIF playback below the opening. Existing GIF/capture assets remain provenance/history and are not referenced by the article.
 
-Changing completion criteria, storage, AI provider, import semantics or scheduling logic requires copy review even if screenshots look unchanged. Do not claim a five-minute timer, automatic completion, guaranteed results, cloud sync, external-calendar integration or free hosted AI unless those features have actually been implemented and verified.
+See `ASSET-INVENTORY.md` for original capture recipes and the preserved accidental automatic split request from an earlier capture pass. This source-research story pass does not create/schedule tasks, start focus actions, open the app runtime, or trigger APIs/models. Source inspection is sufficient.
 
-即使截图没变化，只要完成标准、存储、AI 服务、导入规则或排程逻辑变化，也要同步核对文案。修改后重新构建两种语言，再走一次手动创建、安排日期、开始与暂停流程。
+## Review
 
-## Publishing / 发布
-
-Commit only reviewed `site/` changes and relevant Pages workflow updates. Do not include unrelated application edits. Push to `main`, wait for the Pages workflow to succeed, then inspect the live English and Chinese URLs. This work does not require a Vercel app redeploy.
+Build both routes; inspect 1440px desktop and 390/320px phones, light/dark and reduced-motion preferences. Check one main image, zero demo controls, all local source links, app URL, keyboard focus and `#workflow` / `#planning` / `#screens` / `#start` / `#use`. Canonical metadata and language alternates stay aligned. Keep runtime source and unrelated changes untouched. No publication is implied by a successful local build.

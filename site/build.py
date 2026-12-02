@@ -57,5 +57,12 @@ def build(repo, out):
     _build_native_intro(repo, out)
     _add_family_navigation(repo, out)
 
+# Apply the asset-led landing composition after the original bilingual build.
+_original_landing_build = build
+def build(repo, out):
+    _original_landing_build(repo, out)
+    from redesign import apply
+    apply(repo, out)
+
 if __name__=='__main__':
  ap=argparse.ArgumentParser();ap.add_argument('--out',default='_site');a=ap.parse_args();build(Path(__file__).resolve().parents[1],Path(a.out).resolve())

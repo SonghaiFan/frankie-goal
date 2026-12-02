@@ -22,7 +22,7 @@ export function AppNavigation() {
   useEffect(() => reconcileToday(), [reconcileToday]);
   return (
     <nav aria-label="主导航" className="sticky top-0 z-30 bg-paper/85 backdrop-blur">
-      <div className="mx-auto max-w-6xl px-5 md:px-8 h-16 flex items-center gap-6">
+      <div className="mx-auto max-w-6xl px-2 sm:px-5 md:px-8 min-h-14 sm:min-h-16 flex flex-wrap items-center gap-x-1 sm:gap-x-6 gap-y-1 py-1">
         <Link href="/" aria-label="Frankie Goal" title="拖延？拍一下。" className="paddle-wiggle flex items-center gap-2">
           <PaddleMark size={36} />
           <span className="hidden sm:block text-base font-extrabold tracking-tight">Frankie Goal</span>
@@ -32,13 +32,13 @@ export function AppNavigation() {
             const active = path === l.href;
             return (
               <Link key={l.href} href={l.href} aria-current={active ? "page" : undefined}
-                className={`px-3 py-2 rounded-lg transition-colors ${active ? "font-bold text-ink" : "text-muted-foreground hover:text-ink"}`}>
+                className={`px-2 sm:px-3 py-2 rounded-lg transition-colors ${active ? "font-bold text-ink" : "text-muted-foreground hover:text-ink"}`}>
                 {l.label}
               </Link>
             );
           })}
         </div>
-        <div className="ml-auto flex items-center gap-1">
+        <div className="ml-auto flex max-w-full flex-wrap justify-end items-center gap-1">
           {days > 0 && (
             <span title="连续有进展的天数" className="mr-2 text-xs font-bold text-ink tabular-nums">连续 {days} 天</span>
           )}

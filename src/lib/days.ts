@@ -73,6 +73,39 @@ export function mapTree(plan: PlanResponse, stepId: string, fn: (s: PlanStep) =>
   return { ...plan, phases: plan.phases.map((ph) => ({ ...ph, steps: map(ph.steps) })) };
 }
 
+/** Update a checkpoint and its scheduled completion rows in the same store change. */
+export function checkpointCompletion(plans: PlanResponse[], tasks: ScheduledTask[], planId: string, stepId: string, done: boolean, today: string) {
+  const plan = plans.find(p => p.id === planId);
+  const path = plan && findPath(plan, stepId)?.path;
+  if (!plan || !path) return { plans, tasks };
+  const affected = new Set<string>();
+  function mark(step: PlanStep): PlanStep {
+    if (isHabit(step)) return step;
+    affected.add(step.id);
+    const updated = { ...step };
+    if (done) updated.doneOn ??= today;
+    else delete updated.doneOn;
+    if (step.children) updated.children = step.children.map(mark);
+    return updated;
+  }
+  let updated = mapTree(plan, stepId, mark);
+  if (!done) {
+    for (const ancestor of path.slice(0, -1)) {
+      affected.add(ancestor.id);
+      if (ancestor.doneOn) updated = mapTree(updated, ancestor.id, step => {
+        const reopened = { ...step };
+        delete reopened.doneOn;
+        return reopened;
+      });
+    }
+  }
+  return {
+    plans: plans.map(p => p === plan ? updated : p),
+    tasks: tasks.map(t => t.planId === planId && affected.has(t.stepId) && t.completesStep && !t.skipped && t.done !== done
+      ? { ...t, done } : t),
+  };
+}
+
 /** Leaves under a step (the step itself if it is not split), for "3/7" style progress. */
 export function leavesOf(step: PlanStep): PlanStep[] {
   return step.children?.length ? work(step.children).flatMap(leavesOf) : isHabit(step) ? [] : [step];

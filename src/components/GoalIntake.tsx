@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Loader2, Send, Sparkles } from "lucide-react";
 import {
   askGoalCoach, MAX_GOAL_CONTEXT, MAX_GOAL_LENGTH, MAX_INTAKE_MESSAGES,
@@ -16,6 +16,35 @@ interface Props {
   onLanguage: (language: Language) => void;
   onGenerate: (brief: GoalBrief) => Promise<boolean>;
   onManual: (brief: GoalBrief) => void;
+}
+
+function CoachLine({ text, active }: { text: string; active: boolean }) {
+  const letters = useMemo(() => Array.from(text), [text]);
+  const [count, setCount] = useState(0);
+  const line = useRef<HTMLDivElement>(null);
+  const speaking = active && count < letters.length;
+  useEffect(() => {
+    if (!active || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setCount(letters.length);
+      return;
+    }
+    if (count >= letters.length) return;
+    const pause = /[。！？.!?，,]/.test(letters[count - 1] || "") ? 135 : 36;
+    const timer = window.setTimeout(() => setCount(count + 1), pause);
+    return () => window.clearTimeout(timer);
+  }, [active, count, letters]);
+  useEffect(() => {
+    const log = line.current?.closest('[role="log"]');
+    if (active && log && log.scrollHeight - log.clientHeight - log.scrollTop < 60) log.scrollTop = log.scrollHeight;
+  }, [active, count]);
+  return (
+    <div ref={line} className="coach-line" data-speaking={speaking ? "" : undefined}>
+      <svg aria-hidden="true" viewBox="130 0 795 980" className="coach-speaker">
+        <g transform="translate(-1220.879124 -289.266203)"><use href="#characters" /></g>
+      </svg>
+      <p className="coach-speech"><span className="sr-only">教练：{text}</span><span aria-hidden="true">{letters.slice(0, count).join("")}</span></p>
+    </div>
+  );
 }
 
 export function GoalIntake({ visible, error, language, onLanguage, onGenerate, onManual }: Props) {
@@ -74,7 +103,7 @@ export function GoalIntake({ visible, error, language, onLanguage, onGenerate, o
 
   if (brief) {
     return (
-      <section hidden={!visible} aria-label="确认目标">
+      <section hidden={!visible} data-coach-review={visible && !editing ? "" : undefined} aria-label="确认目标">
         <p className="mb-3 text-sm font-semibold text-muted-foreground">确认目标</p>
         {editing ? (
           <div className="space-y-4">
@@ -99,7 +128,7 @@ export function GoalIntake({ visible, error, language, onLanguage, onGenerate, o
                 ))}
               </ul>
             )}
-            <p className="mt-6 text-base font-semibold">我理解对了吗？</p>
+            <div className="mt-6"><CoachLine active={visible} text="我理解对了吗？" /></div>
           </>
         )}
         <div className="mt-5 flex flex-wrap gap-2">
@@ -127,13 +156,13 @@ export function GoalIntake({ visible, error, language, onLanguage, onGenerate, o
       </h1>
       <div ref={transcript} role="log" aria-label="和教练的对话" aria-live="polite"
         className="mt-5 flex max-h-[42dvh] flex-col gap-3 overflow-y-auto px-1 py-1 md:max-h-[50dvh]">
-        {!messages.length && <p className="self-start rounded-2xl rounded-bl-sm border border-paddle/60 px-4 py-2.5 text-sm md:text-base">你想实现什么目标？</p>}
-        {messages.map((message, index) => (
-          <p key={index} className={`max-w-[92%] whitespace-pre-wrap break-words rounded-2xl px-4 py-2.5 text-sm md:text-base ${message.role === "coach" ? "self-start rounded-bl-sm border border-paddle/60" : "self-end rounded-br-sm bg-ink/5"}`}>
-            <span className="sr-only">{message.role === "coach" ? "教练：" : "你："}</span>{message.text}
-          </p>
+        {!messages.length && <CoachLine active={visible && !pending} text="你想实现什么目标？" />}
+        {messages.map((message, index) => message.role === "coach" ? (
+          <CoachLine active={visible && !pending && index === messages.length - 1} key={index} text={message.text} />
+        ) : (
+          <p key={index} className="user-speech"><span className="sr-only">你：</span>{message.text}</p>
         ))}
-        {pending && <p className="max-w-[92%] self-end whitespace-pre-wrap break-words rounded-2xl rounded-br-sm bg-ink/5 px-4 py-2.5 text-sm md:text-base">{draft}</p>}
+        {pending && <p className="user-speech">{draft}</p>}
       </div>
       {pending && <p role="status" className="mt-3 flex items-center gap-2 text-sm text-muted-foreground"><Loader2 size={14} className="animate-spin" /> 教练正在回复…</p>}
       {coachError && <p role="alert" className="mt-3 text-sm text-paddle-dark">{coachError}</p>}

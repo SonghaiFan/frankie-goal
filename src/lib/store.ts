@@ -8,7 +8,7 @@ import {
   type ScheduledTask,
   type WorkspaceData,
 } from "./goal-data";
-import { carryOver, foldSubGoals, mapTree } from "./days";
+import { carryOver, checkpointCompletion, foldSubGoals, mapTree } from "./days";
 import { pullNextAction } from "./next-action";
 
 export interface Removed { plans: PlanResponse[]; tasks: ScheduledTask[] }
@@ -96,13 +96,16 @@ export const useStore = create<Store>()(
         return true;
       },
       startTask: (id) => set((s) => ({ tasks: s.tasks.map((t) => t.id === id && !t.done ? { ...t, startedAt: new Date().toISOString() } : t), lastSavedAt: new Date() })),
-      toggleTask: (id) => {
-        const task = get().tasks.find((t) => t.id === id);
-        if (!task) return;
+      toggleTask: (id) => set(s => {
+        const task = s.tasks.find(t => t.id === id);
+        if (!task) return s;
         const done = !task.done;
-        set((s) => ({ tasks: s.tasks.map((t) => (t.id === id ? { ...t, done } : t)), lastSavedAt: new Date() }));
-        if (task.completesStep) get().setStepDone(task.planId, task.stepId, done);
-      },
+        const tasks = s.tasks.map(t => t === task ? { ...t, done } : t);
+        const progress = task.completesStep
+          ? checkpointCompletion(s.plans, tasks, task.planId, task.stepId, done, localDate(new Date()))
+          : { tasks };
+        return { ...progress, lastSavedAt: new Date() };
+      }),
       unscheduleTask: (id) => set((s) => ({ tasks: s.tasks.filter((t) => t.id !== id), lastSavedAt: new Date() })),
       discardTasks: (ids) => set((s) => ({ tasks: s.tasks.filter((t) => !ids.includes(t.id)), lastSavedAt: new Date() })),
       renewTasks: (ids, date) => set((s) => ({ tasks: s.tasks.map((t) => (ids.includes(t.id) ? { ...t, carriedFrom: date } : t)), lastSavedAt: new Date() })),
@@ -115,12 +118,7 @@ export const useStore = create<Store>()(
         })),
       setStepDone: (planId, stepId, done) =>
         set((s) => ({
-          plans: mapStep(s.plans, planId, stepId, (step) => {
-            const next = { ...step };
-            if (done) next.doneOn = step.doneOn ?? localDate(new Date());
-            else delete next.doneOn;
-            return next;
-          }),
+          ...checkpointCompletion(s.plans, s.tasks, planId, stepId, done, localDate(new Date())),
           lastSavedAt: new Date(),
         })),
       closeChapter: (planId, phaseId, as) => {

@@ -138,7 +138,7 @@ h1, h2, h3 { letter-spacing: -0.02em; }
   transition: width .28s ease, height .28s ease, inset .28s ease, border-radius .28s ease, background-color .28s ease;
 }
 
-.goal-coach img {
+.goal-coach svg {
   display: block;
   width: 100%;
   height: auto;
@@ -182,3 +182,96 @@ body:has(.goal-workspace[data-intake]) .goal-coach {
 }
 
 @media (prefers-reduced-motion:reduce) { *, *::before, *::after { animation:none!important; transition:none!important; } .paddle-swat, .slap-burst { opacity: 1; } }
+
+.task-start-screen[open] {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  overflow: auto;
+  border: 0;
+  background: #bc202c;
+  color: white;
+  animation: task-start-reveal .46s cubic-bezier(.22,.75,.25,1) both;
+}
+.task-start-screen::backdrop { background: transparent; }
+body:has(.task-start-screen[open]) { overflow: hidden; }
+.task-start-content {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.35rem;
+  text-align: center;
+  padding: max(2rem, env(safe-area-inset-top)) 6vw max(2rem, env(safe-area-inset-bottom));
+  overflow-wrap: anywhere;
+}
+.task-start-content h2 { max-width: 18em; font-size: clamp(2rem, 5vw, 4.5rem); font-weight: 800; line-height: 1.12; }
+.task-start-content p { max-width: 36em; line-height: 1.7; }
+.task-start-content time { font-size: clamp(2.25rem, 7vw, 5rem); font-variant-numeric: tabular-nums; letter-spacing: -.05em; }
+.task-start-content button { padding: .65rem 1rem; border: 1px solid #ffffff80; border-radius: 2rem; }
+.task-start-content button:hover { background: #ffffff20; }
+@keyframes task-start-reveal { from { clip-path: circle(0% at 30% 58%); } to { clip-path: circle(140% at 30% 58%); } }
+
+/* Both layers use the same shoulder pivot in the characters group's coordinates. */
+.goal-coach :is(#arm-sleeve, #hand) {
+  transform-box: view-box;
+  transform-origin: 366px 232px;
+  transform: rotate(var(--coach-arm-angle, 0deg));
+  transition: transform .48s cubic-bezier(.22,.75,.25,1);
+}
+body:has([data-coach-review]) .goal-coach { --coach-arm-angle: -13deg; }
+
+/* A small weight shift around the feet, shared by every layer of the figure. */
+@media (prefers-reduced-motion: no-preference) {
+  .goal-coach svg {
+    transform-origin: 62% 99%;
+    animation: coach-standing 7.2s ease-in-out infinite;
+  }
+  @keyframes coach-standing {
+    0%, 100% { transform: rotate(0deg) scaleY(1); }
+    32% { transform: rotate(.38deg) scaleY(1.0015); }
+    72% { transform: rotate(-.22deg) scaleY(.999); }
+  }
+}
+
+.goal-coach :is(#head, #baclk-hair) {
+  transform-box: view-box;
+  transform-origin: var(--neck-pivot, 0 0);
+  transform: rotate(var(--head-turn, 0deg));
+  transition: transform .18s ease-out;
+}
+
+.coach-line { display: flex; align-items: flex-start; gap: .7rem; }
+.coach-speaker { flex: 0 0 3rem; width: 3rem; height: 3.7rem; border-radius: 1rem; background: #eae3da; }
+.coach-speech, .user-speech { white-space: pre-wrap; overflow-wrap: anywhere; padding: .75rem 1rem; line-height: 1.55; }
+.coach-speech { position: relative; margin-top: .25rem; background: white; border-radius: .3rem 1.15rem 1.15rem; }
+.coach-speech::before { content: ""; position: absolute; top: .65rem; left: -.48rem; border-block: .32rem solid transparent; border-right: .5rem solid white; }
+.user-speech { align-self: flex-end; max-width: 84%; background: #f4dfdf; border-radius: 1.15rem 1.15rem .3rem 1.15rem; }
+@media (max-width: 1023px) {
+  .goal-intake-stage { box-sizing: border-box; margin-inline: auto; padding: 1.5rem max(1rem, env(safe-area-inset-right)) 3rem max(1rem, env(safe-area-inset-left)); }
+  body:has(.goal-workspace[data-intake]) .goal-coach { opacity: 0; }
+}
+@media (min-width: 1024px) { .coach-speaker { display: none; } }
+@media (prefers-reduced-motion: no-preference) {
+  .coach-line[data-speaking] .coach-speaker { animation: speaker-nod .65s ease-in-out infinite; transform-origin: 50% 90%; }
+  body:has([data-speaking]) .goal-coach #mouth > path { transform-box: fill-box; transform-origin: center; animation: speaker-mouth .26s ease-in-out infinite; }
+  @keyframes speaker-nod { 50% { transform: rotate(3deg) translateY(1px); } }
+  @keyframes speaker-mouth { 50% { scale: 1 .76; } }
+}
+
+main { overflow-wrap: anywhere; }
+main input, main textarea { min-width: 0; max-width: 100%; }
+.goal-intake-stage { padding-right: max(1rem, env(safe-area-inset-right)); }
+@media (max-width: 1023px) {
+  .goal-intake-stage { padding-left: max(1rem, env(safe-area-inset-left)); }
+}
+@media (max-height: 500px) {
+  nav[aria-label="主导航"] { position: relative; }
+  .goal-intake-stage { padding-top: .75rem; }
+  .task-start-content { gap: .65rem; padding-block: 1rem; }
+}

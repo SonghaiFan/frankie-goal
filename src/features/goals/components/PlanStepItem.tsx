@@ -36,14 +36,14 @@ const PlanStepItem: React.FC<PlanStepItemProps> = ({ step, language, onBreakdown
   const duration = step.estimatedDuration && step.estimatedDuration !== '待估算' ? step.estimatedDuration : '';
 
   return (
-    <li className="group relative -mx-3 flex items-start gap-3 rounded-xl px-3 py-3 hover:bg-white/70">
+    <li className="group relative -mx-3 flex flex-col sm:flex-row items-start gap-3 rounded-xl px-3 py-3 hover:bg-white/70">
       <div
         role={interactive ? 'button' : undefined}
         tabIndex={interactive ? 0 : undefined}
         aria-label={interactive ? `${hasChild ? t.open : t.decompose} ${step.title}` : undefined}
         onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && interactive) { e.preventDefault(); onBreakdown(step.id); } }}
         onClick={() => interactive && onBreakdown(step.id)}
-        className={`flex-1 min-w-0 ${interactive ? 'cursor-pointer' : ''}`}
+        className={`w-full sm:w-auto flex-1 min-w-0 ${interactive ? 'cursor-pointer' : ''}`}
       >
         <div className="flex items-baseline gap-2">
           <h3 className={`font-semibold leading-snug ${muted ? "text-muted-foreground line-through" : ""}`}>{step.title}</h3>
@@ -57,7 +57,7 @@ const PlanStepItem: React.FC<PlanStepItemProps> = ({ step, language, onBreakdown
         </div>
         {step.description && <p className="mt-0.5 text-sm leading-relaxed text-muted-foreground line-clamp-2 group-hover:line-clamp-none">{step.description}</p>}
       </div>
-      <div className="flex shrink-0 items-center gap-2 pt-0.5">
+      <div className="flex max-w-full flex-wrap items-center gap-2 pt-0.5">
         {duration && <span className="text-xs tabular-nums text-muted-foreground">{duration}</span>}
         {action}
         {child ? (

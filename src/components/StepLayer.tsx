@@ -5,6 +5,7 @@ import { useStore } from "@/lib/store";
 import { localDate } from "@/lib/goal-data";
 import { addDays } from "@/lib/scheduler";
 import { findPath, isCleared, isHabit, LEAF_MINUTES, stepInPlan } from "@/lib/days";
+import { CopyTaskPrompt } from "./CopyTaskPrompt";
 import PlanStepItem from "@/features/goals/components/PlanStepItem";
 import { RepeatChip } from "./RepeatChip";
 import { splitProgress } from "./ChapterPath";
@@ -60,6 +61,7 @@ export function StepLayer({ plan, stepId, splitting, onOpen, onClimb }: {
               child={splitProgress(kid)}
               muted={isCleared(kid)}
               action={<>
+                <CopyTaskPrompt compact plan={plan} stepId={kid.id} title={kid.title} />
                 <RepeatChip plan={plan} step={kid} />
                 {splitting === kid.id && <Loader2 size={14} className="animate-spin text-paddle" />}
                 {!isHabit(kid) && isCleared(kid) && (

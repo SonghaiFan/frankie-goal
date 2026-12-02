@@ -7,6 +7,7 @@ import {
   carryOver,
   chapterCleared,
   chapterProgress,
+  checkpointCompletion,
   dayItems,
   dayPlanned,
   foldSubGoals,
@@ -155,3 +156,17 @@ test("a checkpoint knows when it next comes up in the plan", () => {
   assert.equal(stepInPlan(g, g.phases[0].steps[1], tasks, "2026-12-02"), undefined, "not planned any more");
 });
 
+
+test("unchecking a completed child reopens its chapter and preserves sibling progress", () => {
+  const today = "2026-12-02";
+  const plan = goal([chapter("intro", [step("parent", { children: [step("a"), step("b")] })])]);
+  const tasks = ["a", "b"].map(id => item(id, today, { stepId: id, completesStep: true }));
+  const checked = checkpointCompletion([plan], tasks, "g", "parent", true, today);
+  assert.deepEqual(checked.tasks.map(t => t.done), [true, true]);
+  const undo = checkpointCompletion(checked.plans, checked.tasks, "g", "a", false, today);
+  assert.deepEqual(undo.tasks.map(t => t.done), [false, true]);
+  assert.equal(chapterProgress(undo.plans[0], undo.plans[0].phases[0], undo.tasks).cleared, 0);
+  const derived = goal([chapter("intro", [step("parent", { children: [step("a", {doneOn: today})] })])]);
+  const reopened = checkpointCompletion([derived], checked.tasks, "g", "parent", false, today);
+  assert.equal(chapterCleared(reopened.plans[0].phases[0]), false);
+});
