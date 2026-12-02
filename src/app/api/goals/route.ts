@@ -1,6 +1,7 @@
 import { generateGoalPlan } from "@/features/goals/server/generate";
 import { validatePlan } from "@/lib/goal-data";
 import { OpenRouterError } from "@/features/goals/server/openrouter";
+import { MAX_GOAL_CONTEXT, MAX_GOAL_LENGTH } from "@/features/goals/intake";
 export const runtime = "nodejs";
 export const maxDuration = 120;
 export async function POST(request: Request) {
@@ -14,11 +15,12 @@ export async function POST(request: Request) {
     !body ||
     typeof body.goal !== "string" ||
     !body.goal.trim() ||
-    body.goal.length > 5000 ||
+    body.goal.length > MAX_GOAL_LENGTH ||
+    (body.context !== undefined && (typeof body.context !== "string" || body.context.length > MAX_GOAL_CONTEXT)) ||
     !["en", "zh"].includes(body.language)
   )
     return Response.json(
-      { error: "请填写目标（最多 5000 字）并选择语言" },
+      { error: "请填写有效的目标和背景，并选择语言" },
       { status: 400 },
     );
   if (!process.env.OPENROUTER_API_KEY)
@@ -48,6 +50,7 @@ export async function POST(request: Request) {
       };
       try {
         const plan = await generateGoalPlan(body.goal.trim(), body.language, {
+          context: body.context?.trim(),
           signal: AbortSignal.any([
             request.signal,
             generationController.signal,

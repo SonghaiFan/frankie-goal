@@ -1,11 +1,12 @@
 "use client";
 import { Suspense, useEffect, useRef, useState } from "react";
-import { Loader2, Plus, Sparkles } from "lucide-react";
+import { Loader2, Plus } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { useStore } from "@/lib/store";
 import { localDate } from "@/lib/goal-data";
 import { generatePlan } from "@/features/goals/client";
+import type { GoalBrief } from "@/features/goals/intake";
 import {
   Difficulty,
   TaskType,
@@ -14,13 +15,13 @@ import {
 } from "@/features/goals/types";
 import { AppNavigation } from "@/components/AppNavigation";
 import { GoalTree } from "@/components/GoalTree";
+import { GoalIntake } from "@/components/GoalIntake";
 import { StepLayer } from "@/components/StepLayer";
 import { fetchSplit } from "@/features/goals/day-client";
 import { RepeatChip } from "@/components/RepeatChip";
 import { ChapterPath, PathPlaceholder } from "@/components/ChapterPath";
 import { currentChapter, findPath, prepareGoal, toSteps } from "@/lib/days";
 import { canBreakDown } from "@/lib/scheduler";
-import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 const PlanExport = dynamic(
   () => import("@/features/goals/components/PlanDisplay").then((m) => m.PlanExport),
@@ -35,7 +36,6 @@ function Goals() {
     restore = useStore((s) => s.restore);
   const [mounted, setMounted] = useState(false),
     [activeId, setActiveId] = useState<string | null>(null),
-    [draft, setDraft] = useState(""),
     [loading, setLoading] = useState(false),
     [partial, setPartial] = useState<PlanResponse | null>(null),
     [error, setError] = useState(""),
@@ -59,36 +59,36 @@ function Goals() {
   }, [params]);
   const saved = plans.find((p) => p.id === activeId),
     plan = partial || saved;
-  async function generate() {
-    const goal = draft.trim();
-    if (!goal || loading) return;
+  const intake = !plan && !loading;
+  async function generate({ goal, context }: GoalBrief) {
+    if (!goal || loading) return false;
     setError("");
     setLoading(true);
     try {
-      const result = await generatePlan(goal, language, setPartial);
-      addPlan(prepareGoal(result, useStore.getState().plans, localDate(new Date()), goal));
+      const result = await generatePlan(goal, language, setPartial, context);
+      addPlan(prepareGoal(result, useStore.getState().plans, localDate(new Date()), [context, goal].filter(Boolean).join("\n")));
       setActiveId(result.id);
-      setDraft("");
+      return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : "生成失败");
+      return false;
     } finally {
       setPartial(null);
       setLoading(false);
     }
   }
-  function manual() {
-    if (!draft.trim() || loading) return;
+  function manual({ goal }: GoalBrief) {
+    if (!goal || loading) return;
     const id = crypto.randomUUID();
     addPlan(prepareGoal({
       id,
-      goal: draft.trim(),
+      goal,
       summary: "",
       motivationalQuote: "",
       createdAt: Date.now(),
       phases: [{ id: crypto.randomUUID(), title: "第一章", description: "", duration: "", steps: [] }],
     }, plans, localDate(new Date())));
     setActiveId(id);
-    setDraft("");
   }
   function addStep(form: FormData) {
     if (!saved) return;
@@ -150,9 +150,9 @@ function Goals() {
   return (
     <>
       <AppNavigation />
-      <main className="goal-workspace min-h-screen text-ink">
-        <div className="mx-auto max-w-6xl px-5 md:px-8 pt-6 pb-24 grid lg:grid-cols-[200px_minmax(0,1fr)] gap-x-16 gap-y-8">
-          <aside aria-label="目标" className="lg:sticky lg:top-24 self-start">
+      <main className="goal-workspace min-h-screen text-ink" data-intake={intake ? "" : undefined}>
+        <div className={intake ? "goal-intake-stage" : "mx-auto max-w-6xl px-5 md:px-8 pt-6 pb-24 grid lg:grid-cols-[200px_minmax(0,1fr)] gap-x-16 gap-y-8"}>
+          <aside aria-label="目标" hidden={intake && !plans.length} className={intake ? "mb-6 max-h-32 overflow-y-auto" : "lg:sticky lg:top-24 self-start"}>
             <button
               disabled={loading}
               onClick={() => { setActiveId(null); setError(""); }}
@@ -178,60 +178,10 @@ function Goals() {
 
           <section className="min-w-0">
 
-            {!plan && (
-              <form
-                onSubmit={(e) => { e.preventDefault(); void generate(); }}
-                className="max-w-3xl"
-              >
-                <label htmlFor="goal" className="block text-3xl md:text-5xl font-extrabold tracking-tight leading-[1.1]">
-                  下一个目标，<span className="text-paddle">拍板</span>吧。
-                </label>
-                <textarea
-                  id="goal"
-                  autoFocus
-                  maxLength={5000}
-                  rows={2}
-                  value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                      e.preventDefault();
-                      void generate();
-                    }
-                  }}
-                  placeholder="三个月内完成作品集，每周五小时"
-                  className="mt-8 w-full resize-none border-0 border-b-2 border-ink/15 bg-transparent pb-3 text-xl md:text-2xl font-medium placeholder:text-ink/25 focus:border-ink focus:outline-none focus:ring-0"
-                  required
-                  disabled={loading}
-                />
-                <div className={`mt-5 flex flex-wrap items-center gap-3 transition-opacity ${draft.trim() || loading ? "opacity-100" : "opacity-0 pointer-events-none"}`}>
-                  <Button variant="paddle" size="lg" disabled={loading || !draft.trim()} type="submit">
-                    {loading ? <Loader2 className="animate-spin" /> : <Sparkles />}
-                    {loading ? "拆解中" : "AI 拆解"}
-                  </Button>
-                  <Button variant="ghost" size="lg" type="button" disabled={loading || !draft.trim()} onClick={manual}>
-                    手动创建
-                  </Button>
-                  <button
-                    type="button"
-                    title="AI 拆解所用语言"
-                    aria-label={`拆解语言：${language === "zh" ? "中文" : "English"}`}
-                    onClick={() => setLanguage(language === "zh" ? "en" : "zh")}
-                    className="ml-auto rounded-md px-2 py-1 text-xs font-semibold text-muted-foreground hover:text-ink"
-                  >
-                    <span className={language === "zh" ? "text-ink" : ""}>中</span>
-                    <span className="mx-1 opacity-40">/</span>
-                    <span className={language === "en" ? "text-ink" : ""}>EN</span>
-                  </button>
-                </div>
-              </form>
-            )}
+            <GoalIntake visible={intake} error={error} language={language} onLanguage={setLanguage}
+              onGenerate={generate} onManual={manual} />
 
             {loading && !partial && <PathPlaceholder />}
-
-            {error && (
-              <p role="alert" className="mt-6 text-sm font-medium text-paddle-dark">{error}</p>
-            )}
 
             {plan && (
               <article key={plan.id ?? "draft"} className={`space-y-12 ${drill === "down" ? "drill-down" : drill === "up" ? "drill-up" : "animate-fade-in"}`}>
