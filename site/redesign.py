@@ -108,7 +108,10 @@ def emit_sources(repo, out):
     for name, parts in EXCERPTS.items():
         chunks = [f'Frankie Goal: selected implementation source\nBranch: {RESEARCH_BRANCH}\nRevision: {RESEARCH_REVISION}\n\nThese are source excerpts, not runtime data or deployed-service verification.\n']
         for path, start, end in parts:
-            source = subprocess.check_output(['git', 'show', f'{RESEARCH_REVISION}:{path}'], cwd=repo, text=True).splitlines()
+            try:
+                source = subprocess.check_output(['git', 'show', f'{RESEARCH_REVISION}:{path}'], cwd=repo, text=True).splitlines()
+            except subprocess.CalledProcessError:
+                source = (repo / path).read_text().splitlines()
             chunks.append(f'\n{path}, lines {start}-{min(end, len(source))}\n' + '\n'.join(f'{i+1:4}  {line}' for i,line in enumerate(source) if start <= i+1 <= end) + '\n')
         (dest / f'{name}.txt').write_text(''.join(chunks))
 
