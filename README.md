@@ -4,7 +4,7 @@
 
 <p align="center">把想做的事拆成行动，再为每天留出可以开始的时间。</p>
 
-<p align="center"><a href="https://songhaifan.github.io/frankie-goal/">Introduction / 项目介绍</a> · <a href="https://frankie-goal.vercel.app">Open app / 打开应用</a> · <a href="https://github.com/SonghaiFan/frankie-goal/issues">Issues</a></p>
+<p align="center"><a href="https://frankie-goal.vercel.app">Open app / 打开应用</a> · <a href="docs/guide.md">Guide / 指南</a> · <a href="https://github.com/SonghaiFan/frankie-goal/issues">Issues</a></p>
 
 <p align="center"><img src="docs/readme/assets/current-mobile.png" width="320" alt="Frankie Goal — actual application interface"></p>
 
@@ -25,6 +25,14 @@ npm run dev
 Environment variables from `.env.example`: `OPENROUTER_API_KEY` (optional, server-side only) and `OPENROUTER_MODEL` (defaults to `google/gemini-3.1-pro-preview`, must support structured outputs). Open `http://localhost:3000`.
 
 `.env.example` 中的环境变量：`OPENROUTER_API_KEY`（可选，仅服务端使用）与 `OPENROUTER_MODEL`（默认 `google/gemini-3.1-pro-preview`，需支持结构化输出）。启动后打开 `http://localhost:3000`。
+
+## Planning a day / 安排今天
+
+Choose work from the current chapter of a goal. Daily items retain their links to the original checkpoints, so progress on today’s list also updates the plan. Unfinished one-off work can carry forward while recurring practice keeps its own schedule.
+
+按每日可用精力，从当前章节选取尚未完成的小步骤。任务记录保存在当前浏览器，可以导出 JSON 备份；需要重新拆解目标时可调用 AI 规划。
+
+[Planning model / 规划模型](docs/planning-model.md)
 
 ## Architecture & Structure / 技术栈与目录结构
 

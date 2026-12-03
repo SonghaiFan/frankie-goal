@@ -22,7 +22,7 @@ export default function RootLayout({
     <html lang="zh-CN">
       <body>
         <GoalCoach />
-        <Suspense fallback={null}>{children}</Suspense><Toaster richColors /><footer style={{ textAlign: "center", padding: 12, color: "#667085" }}><a href="https://songhaifan.github.io/frankie-goal/" aria-label="About Frankie goal" style={{ display: "inline-flex", alignItems: "center", padding: "6px", color: "inherit",  }}><span aria-hidden="true" style={{ display: "block", width: 76, height: 26, backgroundColor: "currentColor", mask: "url(/frankie-signature.svg) center / contain no-repeat", WebkitMask: "url(/frankie-signature.svg) center / contain no-repeat" }} /></a></footer>
+        <Suspense fallback={null}>{children}</Suspense><Toaster richColors /><footer style={{ textAlign: "center", padding: 12, color: "#667085" }}><a href="https://github.com/SonghaiFan" aria-label="Made by Songhai Fan" style={{ display: "inline-flex", alignItems: "center", padding: "6px", color: "inherit",  }}><span aria-hidden="true" style={{ display: "block", width: 76, height: 26, backgroundColor: "currentColor", mask: "url(/frankie-signature.svg) center / contain no-repeat", WebkitMask: "url(/frankie-signature.svg) center / contain no-repeat" }} /></a></footer>
       </body>
     </html>
   );
