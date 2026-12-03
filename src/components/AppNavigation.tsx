@@ -23,10 +23,13 @@ export function AppNavigation() {
   return (
     <nav aria-label="主导航" className="sticky top-0 z-30 bg-paper/85 backdrop-blur">
       <div className="mx-auto max-w-6xl px-2 sm:px-5 md:px-8 min-h-14 sm:min-h-16 flex flex-wrap items-center gap-x-1 sm:gap-x-6 gap-y-1 py-1">
-        <Link href="/" aria-label="Frankie Goal" title="拖延？拍一下。" className="paddle-wiggle flex items-center gap-2">
-          <PaddleMark size={36} />
-          <span className="hidden sm:block text-base font-extrabold tracking-tight">Frankie Goal</span>
-        </Link>
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          <Link href="/" aria-label="Frankie Goal" title="拖延？拍一下。" className="paddle-wiggle flex items-center gap-2">
+            <PaddleMark size={36} />
+            <span className="hidden sm:block text-base font-extrabold tracking-tight">Frankie Goal</span>
+          </Link>
+          <a href="https://github.com/SonghaiFan" className="border-l border-ink/20 pl-1.5 text-xs text-muted-foreground hover:text-ink sm:pl-2">范松海</a>
+        </div>
         <div className="flex items-center gap-1 text-sm">
           {LINKS.map((l) => {
             const active = path === l.href;
