@@ -28,7 +28,7 @@ export function AppNavigation() {
             <PaddleMark size={36} />
             <span className="hidden sm:block text-base font-extrabold tracking-tight">Frankie Goal</span>
           </Link>
-          <a href="https://github.com/SonghaiFan" className="border-l border-ink/20 pl-1.5 text-xs text-muted-foreground hover:text-ink sm:pl-2">范松海</a>
+          <a href="https://github.com/SonghaiFan" className="border-l border-ink/20 pl-1.5 text-xs text-muted-foreground hover:text-ink sm:pl-2">Made by Songhai Fan</a>
         </div>
         <div className="flex items-center gap-1 text-sm">
           {LINKS.map((l) => {
