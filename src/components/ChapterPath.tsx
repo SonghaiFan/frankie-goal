@@ -214,7 +214,7 @@ export function ChapterPath({
   const allDone = chapters.length > 0 && chapters.every((p) => p.status === "done" || p.status === "skipped");
 
   return (
-    <ol aria-label="章节" className="relative">
+    <ol aria-label="章节" className="chapter-path relative">
       {chapters.map((phase, i) => {
         const status = phase.status ?? (i === 0 ? "current" : "locked");
         const current = status === "current";
@@ -222,18 +222,18 @@ export function ChapterPath({
         const last = i === chapters.length - 1;
         const open = current || peek === phase.id;
         return (
-          <li key={phase.id || `chapter-${i}`} className="group/ch relative flex gap-2 sm:gap-5 pb-10">
+          <li key={phase.id || `chapter-${i}`} data-status={status} className="chapter-row group/ch relative flex gap-2 sm:gap-5 pb-10">
             {!last && <span aria-hidden className={`absolute left-[19px] top-10 bottom-0 w-0.5 ${status === "done" || status === "skipped" ? "bg-ink" : "bg-ink/10"}`} />}
             <div className="w-10 shrink-0 flex justify-center">
               {status === "done" ? <span className={`${dot} h-8 w-8 mt-1 bg-ink text-paper`}><Check size={16} strokeWidth={3} /></span> :
                status === "skipped" ? <span className={`${dot} h-8 w-8 mt-1 border-2 border-ink text-xs font-bold`} title="跳过">↷</span> :
-               current ? <span className={`${dot} h-10 w-10 bg-paddle text-lg font-black text-white`}>{i + 1}</span> :
+               current ? <span className={`${dot} chapter-now h-10 w-10 bg-paddle text-lg font-black text-white`}>{i + 1}</span> :
                <span className={`${dot} h-8 w-8 mt-1 border-2 border-dashed border-ink/25 text-ink/30`}><Lock size={13} /></span>}
             </div>
-            <div className="min-w-0 flex-1 pt-1">
+            <div className={`min-w-0 flex-1 ${current ? "chapter-surface" : "pt-1"}`}>
               <button type="button" disabled={current} onClick={() => setPeek(peek === phase.id ? null : phase.id)}
                 className={`flex w-full flex-wrap items-baseline gap-2 text-left ${current ? "cursor-default" : "hover:text-ink"}`}>
-                <span className={`${current ? "text-2xl md:text-3xl font-extrabold tracking-tight" : "text-base font-semibold"} ${status === "locked" ? "text-ink/40" : ""}`}>
+                <span className={`${current ? "text-2xl md:text-4xl font-black tracking-tight leading-[1.05]" : "text-base font-semibold"} ${status === "locked" ? "text-ink/40" : ""}`}>
                   {phase.title}
                 </span>
                 {!current && (status === "done" || status === "skipped") && (

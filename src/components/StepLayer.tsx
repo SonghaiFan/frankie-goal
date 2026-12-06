@@ -33,7 +33,7 @@ export function StepLayer({ plan, stepId, splitting, onOpen, onClimb }: {
     at && { label: at.date === today ? "今天" : at.date === addDays(today, 1) ? "明天" : at.date.slice(5).replace("-", "/"), done: at.done };
 
   return (
-    <section aria-label={step.title} className="space-y-6">
+    <section aria-label={step.title} className="step-layer space-y-6">
       <nav aria-label="所在位置" className="flex flex-wrap items-center gap-1 text-sm text-muted-foreground">
         <button type="button" onClick={() => onClimb(-1)} className="hover:text-ink">{where.phase.title}</button>
         {where.path.slice(0, -1).map((s, i) => (

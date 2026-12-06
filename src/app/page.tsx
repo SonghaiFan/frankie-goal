@@ -14,8 +14,9 @@ import {
   type PlanStep,
 } from "@/features/goals/types";
 import { AppNavigation } from "@/components/AppNavigation";
-import { GoalTree } from "@/components/GoalTree";
+import { GoalTrail, GoalTree } from "@/components/GoalTree";
 import { GoalIntake } from "@/components/GoalIntake";
+import { GoalCoach } from "@/components/GoalCoach";
 import { StepLayer } from "@/components/StepLayer";
 import { fetchSplit } from "@/features/goals/day-client";
 import { RepeatChip } from "@/components/RepeatChip";
@@ -147,88 +148,110 @@ function Goals() {
     }
     setFocus(findPath(useStore.getState().plans.find((p) => p.id === saved.id)!, stepId)?.path.map((s) => s.id) ?? []);
   }
+  const chapters = plan?.phases ?? [];
+  const current = saved && currentChapter(saved);
+  const chapterAt = current ? chapters.findIndex((p) => p.id === current.id) : -1;
+  const goalIndex = (
+    <aside key="goals" aria-label="目标" className="goal-index">
+      <div className="goal-index-head">
+        <h2 className="workspace-eyebrow">目标 {plans.length > 0 && <span className="tabular-nums">{plans.length}</span>}</h2>
+        <button
+          disabled={loading}
+          onClick={() => { setActiveId(null); setError(""); }}
+          aria-current={!activeId ? "true" : undefined}
+          className="goal-new"
+        >
+          <Plus size={15} strokeWidth={2.75} /> 新目标
+        </button>
+      </div>
+      {!plans.length && (
+        <p className="goal-index-empty">聊定的目标会列在这里。已有备份？用右上角的导入。</p>
+      )}
+      <GoalTree
+        plans={plans}
+        activeId={activeId}
+        disabled={loading}
+        onSelect={(id) => { setActiveId(id); setError(""); }}
+        onDelete={(p) => {
+          const removed = deletePlan(p.id);
+          if (removed.plans.some((r) => r.id === activeId)) setActiveId(null);
+          const extra = removed.plans.length - 1;
+          toast(`已删除「${p.goal}」${extra ? `和 ${extra} 个子拆解` : ""}`, {
+            action: { label: "撤销", onClick: () => restore(removed) },
+          });
+        }}
+      />
+    </aside>
+  );
+  const workspace = (
+    <section key="workspace" className="goal-main">
+      {/* The coach stands beside her conversation; both stay mounted so a draft survives visiting a saved goal. */}
+      <div className="intake" hidden={!intake}>
+        <div className="coach-portrait"><GoalCoach /></div>
+        <GoalIntake visible={intake} error={error} language={language} onLanguage={setLanguage}
+          onGenerate={generate} onManual={manual} />
+      </div>
+
+      {loading && !partial && <PathPlaceholder />}
+
+      {plan && (
+        <article key={plan.id ?? "draft"} className={`goal-sheet ${drill === "down" ? "drill-down" : drill === "up" ? "drill-up" : "animate-fade-in"}`}>
+          <header className="goal-sheet-head">
+            {saved && <GoalTrail plans={plans} id={saved.id} disabled={loading} onSelect={(id) => { setActiveId(id); setError(""); }} />}
+            {chapterAt >= 0 && chapters.length > 1 && (
+              <p className="workspace-eyebrow">第 <span className="tabular-nums">{chapterAt + 1}/{chapters.length}</span> 章 · {chapters[chapterAt].title}</p>
+            )}
+            <div className="group flex items-start gap-4">
+              <h1 className="display-title min-w-0 flex-1">{plan.goal}</h1>
+              {saved && !loading && saved.phases.some((p) => p.steps.length) && (
+                <div className="mt-1 opacity-100 transition-opacity lg:opacity-0 lg:group-hover:opacity-100 lg:focus-within:opacity-100"><PlanExport plan={saved} language={language} /></div>
+              )}
+            </div>
+          </header>
+
+          {loading || !saved ? (
+            // Same shape as the finished goal, so nothing jumps when it lands.
+            <ChapterPath preview disabled onBreakdown={() => {}} plan={{
+              ...plan,
+              phases: (plan.phases ?? []).map((p, i) => ({ ...p, steps: p.steps ?? [], status: i === 0 ? "current" as const : "locked" as const })),
+            }} />
+          ) : focus.length ? (
+            <StepLayer key={focus.at(-1)} plan={saved} stepId={focus.at(-1)!} splitting={splitting}
+              onOpen={(id) => void open(id)}
+              onClimb={(depth) => setFocus(depth < 0 ? [] : focus.slice(0, depth + 1))} />
+          ) : (
+            <ChapterPath
+              plan={saved}
+              disabled={loading}
+              stepAction={(step) => <>
+                <RepeatChip plan={saved} step={step} />
+                {splitting === step.id && <Loader2 size={14} className="animate-spin text-paddle" />}
+              </>}
+              onBreakdown={(stepId) => void open(stepId)}
+              addStep={
+                <form
+                  onSubmit={(e) => { e.preventDefault(); addStep(new FormData(e.currentTarget)); e.currentTarget.reset(); }}
+                  className="add-step"
+                >
+                  <Plus size={16} className="text-paddle shrink-0" />
+                  <input aria-label="添加关卡" name="title" required autoComplete="off"
+                    placeholder={steps.length ? "再加一个关卡" : "第一个关卡，如「列出作品清单」"}
+                    className="flex-1 bg-transparent py-3 text-sm placeholder:text-ink/35 focus:outline-none" />
+                </form>
+              }
+            />
+          )}
+        </article>
+      )}
+    </section>
+  );
   return (
     <>
       <AppNavigation />
-      <main className="goal-workspace min-h-screen text-ink" data-intake={intake ? "" : undefined}>
-        <div className={intake ? "goal-intake-stage" : "mx-auto max-w-6xl px-5 md:px-8 pt-6 pb-24 grid lg:grid-cols-[200px_minmax(0,1fr)] gap-x-16 gap-y-8"}>
-          <aside aria-label="目标" hidden={intake && !plans.length} className={intake ? "mb-6 max-h-32 overflow-y-auto" : "lg:sticky lg:top-24 self-start"}>
-            <button
-              disabled={loading}
-              onClick={() => { setActiveId(null); setError(""); }}
-              className={`mb-2 flex items-center gap-2 whitespace-nowrap rounded-lg py-2 text-sm font-semibold ${!activeId ? "text-paddle" : "text-muted-foreground hover:text-ink"}`}
-            >
-              <Plus size={16} strokeWidth={2.5} /> 新目标
-            </button>
-            <GoalTree
-              plans={plans}
-              activeId={activeId}
-              disabled={loading}
-              onSelect={(id) => { setActiveId(id); setError(""); }}
-              onDelete={(p) => {
-                const removed = deletePlan(p.id);
-                if (removed.plans.some((r) => r.id === activeId)) setActiveId(null);
-                const extra = removed.plans.length - 1;
-                toast(`已删除「${p.goal}」${extra ? `和 ${extra} 个子拆解` : ""}`, {
-                  action: { label: "撤销", onClick: () => restore(removed) },
-                });
-              }}
-            />
-          </aside>
-
-          <section className="min-w-0">
-
-            <GoalIntake visible={intake} error={error} language={language} onLanguage={setLanguage}
-              onGenerate={generate} onManual={manual} />
-
-            {loading && !partial && <PathPlaceholder />}
-
-            {plan && (
-              <article key={plan.id ?? "draft"} className={`space-y-12 ${drill === "down" ? "drill-down" : drill === "up" ? "drill-up" : "animate-fade-in"}`}>
-                <header className="space-y-3">
-                  <div className="group flex items-start gap-4">
-                    <h1 className="flex-1 text-3xl md:text-5xl font-extrabold tracking-tight leading-[1.1]">{plan.goal}</h1>
-                    {saved && !loading && saved.phases.some((p) => p.steps.length) && (
-                      <div className="mt-2 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100"><PlanExport plan={saved} language={language} /></div>
-                    )}
-                  </div>
-                </header>
-
-                {loading || !saved ? (
-                  // Same shape as the finished goal, so nothing jumps when it lands.
-                  <ChapterPath preview disabled onBreakdown={() => {}} plan={{
-                    ...plan,
-                    phases: (plan.phases ?? []).map((p, i) => ({ ...p, steps: p.steps ?? [], status: i === 0 ? "current" as const : "locked" as const })),
-                  }} />
-                ) : focus.length ? (
-                  <StepLayer key={focus.at(-1)} plan={saved} stepId={focus.at(-1)!} splitting={splitting}
-                    onOpen={(id) => void open(id)}
-                    onClimb={(depth) => setFocus(depth < 0 ? [] : focus.slice(0, depth + 1))} />
-                ) : (
-                  <ChapterPath
-                    plan={saved}
-                    disabled={loading}
-                    stepAction={(step) => <>
-                      <RepeatChip plan={saved} step={step} />
-                      {splitting === step.id && <Loader2 size={14} className="animate-spin text-paddle" />}
-                    </>}
-                    onBreakdown={(stepId) => void open(stepId)}
-                    addStep={
-                      <form
-                        onSubmit={(e) => { e.preventDefault(); addStep(new FormData(e.currentTarget)); e.currentTarget.reset(); }}
-                        className="mt-1 flex items-center gap-3 border-b border-ink/10 focus-within:border-ink"
-                      >
-                        <Plus size={16} className="text-muted-foreground shrink-0" />
-                        <input aria-label="添加关卡" name="title" required autoComplete="off"
-                          placeholder={steps.length ? "再加一个关卡" : "第一个关卡，如「列出作品清单」"}
-                          className="flex-1 bg-transparent py-2.5 text-sm placeholder:text-ink/30 focus:outline-none" />
-                      </form>
-                    }
-                  />
-                )}
-              </article>
-            )}
-          </section>
+      <main className="goal-workspace text-ink" data-intake={intake ? "" : undefined}>
+        {/* The conversation comes first when it is the task; the index keeps its rail on wide screens either way. */}
+        <div className="goal-board app-frame app-grid">
+          {intake ? [workspace, goalIndex] : [goalIndex, workspace]}
         </div>
       </main>
     </>

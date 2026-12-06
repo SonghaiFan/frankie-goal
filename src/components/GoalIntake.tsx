@@ -104,7 +104,7 @@ export function GoalIntake({ visible, error, language, onLanguage, onGenerate, o
   if (brief) {
     return (
       <section hidden={!visible} data-coach-review={visible && !editing ? "" : undefined} aria-label="确认目标">
-        <p className="mb-3 text-sm font-semibold text-muted-foreground">确认目标</p>
+        <p className="workspace-eyebrow mb-4">确认目标</p>
         {editing ? (
           <div className="space-y-4">
             <label className="block text-sm font-semibold">
@@ -120,7 +120,7 @@ export function GoalIntake({ visible, error, language, onLanguage, onGenerate, o
           </div>
         ) : (
           <>
-            <h1 ref={heading} tabIndex={-1} className="break-words text-3xl font-extrabold leading-tight outline-none md:text-5xl">{brief.goal}</h1>
+            <h1 ref={heading} tabIndex={-1} className="display-title break-words outline-none">{brief.goal}</h1>
             {brief.context && (
               <ul aria-label="目标背景" className="mt-5 divide-y divide-ink/10 border-y border-ink/10 text-sm md:text-base">
                 {brief.context.split("\n").filter((line) => line.trim()).map((line, index) => (
@@ -151,11 +151,11 @@ export function GoalIntake({ visible, error, language, onLanguage, onGenerate, o
 
   return (
     <section hidden={!visible} aria-labelledby="intake-heading">
-      <h1 id="intake-heading" className="text-3xl font-extrabold leading-tight md:text-5xl">
+      <h1 id="intake-heading" className="display-title">
         {messages.length ? "先把目标聊清楚" : <>下一个目标，<span className="text-paddle">拍板</span>吧。</>}
       </h1>
       <div ref={transcript} role="log" aria-label="和教练的对话" aria-live="polite"
-        className="mt-5 flex max-h-[42dvh] flex-col gap-3 overflow-y-auto px-1 py-1 md:max-h-[50dvh]">
+        className="coach-log mt-6 flex max-h-[42dvh] flex-col gap-3 overflow-y-auto px-1 py-1 md:max-h-[50dvh]">
         {!messages.length && <CoachLine active={visible && !pending} text="你想实现什么目标？" />}
         {messages.map((message, index) => message.role === "coach" ? (
           <CoachLine active={visible && !pending && index === messages.length - 1} key={index} text={message.text} />
@@ -170,7 +170,7 @@ export function GoalIntake({ visible, error, language, onLanguage, onGenerate, o
         <Button variant="ghost" className="mt-4" onClick={reset}>重新开始</Button>
       ) : (
         <form onSubmit={(event) => void ask(event)} className="mt-4">
-          <div className="flex items-end gap-2 rounded-2xl border border-ink/25 px-3 py-1.5 focus-within:border-paddle">
+          <div className="coach-composer flex items-end gap-2">
             <textarea
               ref={input}
               rows={2}

@@ -65,7 +65,6 @@ export function GoalTree({
     return (
       <li key={plan.id}>
         <div className="group relative flex items-start">
-          {active && <span aria-hidden="true" className="absolute -left-[10px] top-1.5 bottom-1.5 w-[3px] rounded-full bg-paddle" />}
           {kids.length > 0 ? (
             <button
               type="button"
@@ -83,7 +82,7 @@ export function GoalTree({
             disabled={disabled}
             aria-current={active ? "true" : undefined}
             onClick={() => onSelect(plan.id)}
-            className={`flex-1 rounded-lg py-1.5 pl-1.5 pr-1 text-left leading-snug break-words ${
+            className={`flex-1 rounded-md py-1.5 pl-2.5 pr-1 text-left leading-snug break-words ${
               depth === 0 ? "text-sm" : "text-[13px]"
             } ${active ? "font-bold text-ink" : onPath ? "font-semibold text-ink/80" : "text-muted-foreground hover:text-ink"}`}
           >

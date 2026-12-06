@@ -8,13 +8,22 @@ export function GoalCoach() {
     const coach = figure.current;
     const head = coach?.querySelector<SVGGElement>("#head");
     if (!coach || !head) return;
-    const box = head.getBBox();
-    coach.style.setProperty("--neck-pivot", `${box.x + box.width * .54}px ${box.y + box.height * .95}px`);
+    // The figure can mount hidden (a saved goal is open); measure the neck once it has a box.
+    const pivot = () => {
+      if (coach.style.getPropertyValue("--neck-pivot")) return;
+      try {
+        const box = head.getBBox();
+        if (box.width) coach.style.setProperty("--neck-pivot", `${box.x + box.width * .54}px ${box.y + box.height * .95}px`);
+      } catch { /* Not rendered yet. */ }
+    };
+    pivot();
     const enabled = matchMedia("(any-pointer: fine) and (prefers-reduced-motion: no-preference)");
     const reset = () => coach.style.removeProperty("--head-turn");
     const follow = (event: PointerEvent) => {
       if (!enabled.matches || event.pointerType !== "mouse") return;
       const bounds = head.getBoundingClientRect();
+      if (!bounds.width) return;
+      pivot();
       const dx = (event.clientX - bounds.left - bounds.width / 2) / innerWidth;
       const dy = (event.clientY - bounds.top - bounds.height / 2) / innerHeight;
       coach.style.setProperty("--head-turn", Math.max(-6, Math.min(6, dx * 4 + dy * 10)) + "deg");

@@ -99,11 +99,11 @@ export function NextAction() {
     }
 
     return (
-      <section className="relative flex items-center gap-6">
+      <section className="next-action next-action-idle relative flex items-center gap-6">
         {paddle.overlay}
         <div className="flex-1 space-y-2">
           {quip && !allDone && <p role="status" className="text-sm font-bold text-paddle">{quip}</p>}
-          <h2 className="text-2xl md:text-4xl font-extrabold tracking-tight">
+          <h2 className="text-2xl md:text-3xl font-black tracking-tight leading-tight">
             {unplanned ? "正在排今天的清单…" : allDone ? "今天的都划完了。" : !plans.length ? "还没有目标。" : !planned ? "还没有排进计划的目标。" : "今天没有要做的事。"}
           </h2>
           {allDone && days > 1 && <p className="text-sm text-muted-foreground">连续第 {days} 天。</p>}
@@ -156,16 +156,16 @@ export function NextAction() {
   }
 
   return (
-    <section aria-label="今天先做这一件" className="relative">
+    <section aria-label="今天先做这一件" className="next-action relative">
       {paddle.overlay}
       {focus && <StartScreen key={focus.taskId} focus={focus} title={title}
         onLeave={() => { setSession(null); setLastQuip("按自己的节奏继续，做完后确认即可。"); }}
         onFinish={finishTask} />}
-      <p className="text-xs font-bold uppercase tracking-widest text-paddle">
+      <p className="workspace-eyebrow text-paddle">
         {task.startedAt ? "正在做" : "今天先做这一件"}
       </p>
-      <h2 className="mt-2 text-3xl md:text-5xl font-extrabold tracking-tight leading-[1.1]">{title}</h2>
-      <Link href={`/?goal=${task.planId}`} className="mt-2 inline-block text-sm text-muted-foreground hover:text-ink">
+      <h2 className="display-title mt-3">{title}</h2>
+      <Link href={`/?goal=${task.planId}`} className="mt-4 inline-block text-sm font-semibold text-ink/70 underline decoration-paddle/40 underline-offset-4 hover:text-ink">
         {plan?.goal}
       </Link>
       {estimate && <span className="ml-3 text-sm text-muted-foreground">整项约 {estimate}</span>}

@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { Toaster } from "sonner";
 import "./globals.css";
 import { Suspense } from "react";
-import { GoalCoach } from "@/components/GoalCoach";
 
 
 
@@ -21,7 +20,6 @@ export default function RootLayout({
   return (
     <html lang="zh-CN">
       <body>
-        <GoalCoach />
         <Suspense fallback={null}>{children}</Suspense><Toaster richColors />
       </body>
     </html>
