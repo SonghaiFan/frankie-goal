@@ -42,7 +42,7 @@ COPY = {
         ],
         'day_note': 'Order comes from the checkpoint tree and chapter state. The current model does not implement a general dependency graph or a clock-time calendar scheduler.',
         'day_link': 'Read daily selection and assembly',
-        'state_title': 'Local state. A defined AI boundary.',
+        'state_title': 'Local state. A\u00a0defined AI boundary.',
         'state_body': [
             'Plans and task records persist in this browser through Zustand and localStorage. Work history is derived from those records, grouped into days, weeks, months and quarters. It is a view of stored state, rather than an immutable event log.',
             'JSON export makes a portable backup. Import validates the data and replaces the workspace after confirmation. Moving to another device therefore calls for an exported copy; browser-local storage is not cross-device sync.'
@@ -123,6 +123,8 @@ def apply(repo, out):
     for name in ['chapters-current.png', 'chapters-mobile.png']:
         shutil.copy(repo/'site/assets'/name, media/name)
     shutil.copy(repo/'public/frankie-goal-symbol.svg', media/'paddle.svg')
+    shutil.copy(repo/'public/frankie-goal-symbol-dark.svg', media/'paddle-dark.svg')
+    shutil.copy(repo/'public/frankie-goal-symbol-white.svg', media/'paddle-white.svg')
     emit_sources(repo, out)
     cfg = json.loads((repo/'site/project.json').read_text())
     digest = hashlib.sha256((out/'landing.css').read_bytes()).hexdigest()[:12]
@@ -131,13 +133,79 @@ def apply(repo, out):
         pre = '../' if zh else './'
         page = out/('zh/index.html' if zh else 'index.html')
         text = page.read_text()
-        title = '<br>'.join(H(line) for line in c['title'].splitlines())
+        title = ' '.join(f'<span>{H(line)}</span>' for line in c['title'].splitlines())
         paras = lambda key: ''.join(f'<p>{H(p)}</p>' for p in c[key])
         source = lambda key,label: f'<a class="source-link" href="{pre}sources/{key}.txt">{H(label)} <span aria-hidden="true">↗</span></a>'
-        header = f'''<header class="goal-header shell"><a class="goal-brand" href="{pre}" aria-label="Frankie Goal"><img src="{pre}media/paddle.svg" width="34" height="34" alt=""><span>Frankie Goal</span></a><nav aria-label="{'页面导航' if zh else 'Page navigation'}"><a href="#workflow">{H(c['nav'][0])}</a><a href="#planning">{H(c['nav'][1])}</a><a href="#screens">{H(c['nav'][2])}</a><span class="language"><a href="{pre}" lang="en" {'aria-current="page"' if not zh else ''}>EN</a><a href="{pre}zh/" lang="zh-CN" {'aria-current="page"' if zh else ''}>中文</a></span></nav></header>'''
-        hero = f'''<section class="story-hero shell"><div class="hero-copy"><h1>{title}</h1><p>{H(c['intro'])}</p><a class="goal-primary" href="{cfg['app_url']}">{H(c['open'])}<span aria-hidden="true">↗</span></a></div><figure class="hero-product"><div class="hero-window"><picture><source media="(max-width: 767px)" srcset="{pre}media/chapters-mobile.png" width="390" height="844"><img src="{pre}media/chapters-current.png" alt="{H(c['alt'], quote=True)}" width="1720" height="1224" fetchpriority="high"></picture></div><figcaption>{H(c['caption'])}</figcaption></figure></section>'''
-        model = ''.join(f'<li><strong>{H(label)}</strong><span>{H(desc)}</span><code>{H(kind)}</code></li>' for label,desc,kind in c['figure'])
-        article = f'''<div class="story-opening prose"><p>{H(c['opening'])}</p></div><article class="story"><section class="story-section" id="workflow"><span id="use"></span><div class="prose"><h2>{H(c['model_title'])}</h2>{paras('model_body')}</div><figure class="model-figure"><ol>{model}</ol><figcaption>{H(c['figure_note'])}</figcaption></figure><div class="prose">{source('model', c['model_link'])}</div></section><section class="story-section prose" id="planning"><h2>{H(c['day_title'])}</h2>{paras('day_body')}<p class="boundary-note">{H(c['day_note'])}</p>{source('planning', c['day_link'])}</section><section class="story-section prose" id="screens"><h2>{H(c['state_title'])}</h2>{paras('state_body')}{source('state', c['state_link'])}<div class="ai-story">{paras('ai_body')}{source('ai', c['ai_link'])}</div></section><aside class="source-notes prose" id="start"><h2>{H(c['source_title'])}</h2><p>{H(c['source_body'])}</p><p>{H(c['stack'])}</p></aside></article>'''
+        header = f'''
+        <header class="goal-header shell">
+          <a class="goal-brand" href="{pre}"><picture><source media="(prefers-color-scheme: dark)" srcset="{pre}media/paddle-dark.svg"><img src="{pre}media/paddle.svg" width="36" height="36" alt=""></picture>Frankie Goal</a>
+          <nav class="section-nav" aria-label="{'页面导航' if zh else 'Page navigation'}">
+            <a href="#workflow">{H(c['nav'][0])}</a>
+            <a href="#planning">{H(c['nav'][1])}</a>
+            <a href="#screens">{H(c['nav'][2])}</a>
+          </nav>
+          <nav class="language" aria-label="{'语言' if zh else 'Language'}">
+            <a href="{pre}" lang="en" hreflang="en" {'aria-current="page"' if not zh else ''}>EN</a>
+            <a href="{pre}zh/" lang="zh-CN" hreflang="zh-CN" {'aria-current="page"' if zh else ''}>中文</a>
+          </nav>
+        </header>'''
+        hero = f'''
+        <section class="story-hero shell" aria-labelledby="hero-title">
+          <div class="hero-copy">
+            <h1 id="hero-title">{title}</h1>
+            <div class="hero-action">
+              <p>{H(c['intro'])}</p>
+              <a class="goal-primary" href="{cfg['app_url']}">{H(c['open'])}<span aria-hidden="true">↗</span></a>
+            </div>
+          </div>
+          <figure class="hero-product">
+            <div class="hero-stage">
+              <div class="hero-window">
+                <picture>
+                  <source media="(max-width: 599px)" srcset="{pre}media/chapters-mobile.png" width="390" height="844">
+                  <img src="{pre}media/chapters-current.png" alt="{H(c['alt'], quote=True)}" width="1720" height="1224" fetchpriority="high">
+                </picture>
+              </div>
+            </div>
+            <figcaption>{H(c['caption'])}</figcaption>
+          </figure>
+        </section>'''
+        model = ''.join(
+            f'<li><strong>{H(label)}</strong><span>{H(desc)}</span><code>{H(kind)}</code></li>'
+            for label, desc, kind in c['figure']
+        )
+        article = f'''
+        <article class="story">
+          <div class="story-opening shell"><p>{H(c['opening'])}</p></div>
+          <section class="story-section model-story shell" id="workflow">
+            <h2 id="use">{H(c['model_title'])}</h2>
+            <div class="story-copy">{paras('model_body')}</div>
+            <figure class="model-figure">
+              <ol role="list">{model}</ol>
+              <figcaption>{H(c['figure_note'])}</figcaption>
+            </figure>
+            {source('model', c['model_link'])}
+          </section>
+          <section class="story-section day-story" id="planning">
+            <div class="shell">
+              <h2>{H(c['day_title'])}</h2>
+              <div class="story-copy">{paras('day_body')}</div>
+              <p class="boundary-note">{H(c['day_note'])}</p>
+              {source('planning', c['day_link'])}
+            </div>
+          </section>
+          <section class="story-section state-story shell" id="screens">
+            <h2>{H(c['state_title'])}</h2>
+            <div class="story-copy">
+              <div>{paras('state_body')}{source('state', c['state_link'])}</div>
+              <div>{paras('ai_body')}{source('ai', c['ai_link'])}</div>
+            </div>
+          </section>
+          <aside class="source-notes shell" id="start">
+            <h2>{H(c['source_title'])}</h2>
+            <div><p>{H(c['source_body'])}</p><p>{H(c['stack'])}</p></div>
+          </aside>
+        </article>'''
         body = f'<main id="main">{hero}{article}</main>'
         footer = f'<footer class="goal-footer shell"><a href="https://github.com/{cfg["repository"]}">{H(c["repository"])} ↗</a><span>Frankie Goal</span><img src="{pre}media/signature.svg" width="88" height="34" alt="Frankie"></footer>'
         text = re.sub(r'<header\b[^>]*>.*?</header>', lambda m:header, text, count=1, flags=re.S)
