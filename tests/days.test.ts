@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { PlanPhase, PlanResponse, PlanStep } from "../src/features/goals/types";
 import type { ScheduledTask } from "../src/lib/goal-data";
+import { validatePlan } from "../src/lib/goal-data.ts";
 import {
   assembleDay,
   carryOver,
@@ -10,9 +11,10 @@ import {
   checkpointCompletion,
   dayItems,
   dayPlanned,
-  foldSubGoals,
   isCleared,
   nextLeaves,
+  prepareGoal,
+  pullExtraHabitRun,
   habitsDue,
   needsPlanning,
   streak,
@@ -31,6 +33,19 @@ const item = (id: string, date: string, extra: Partial<ScheduledTask> = {}): Sch
   ({ id, planId: "g", stepId: "a", date, done: false, kind: "session", minutes: 20, ...extra });
 let n = 0;
 const ids = () => `n${++n}`;
+
+test("generated child tasks keep their type, rationale and kickoff through plan validation", () => {
+  const [research, legacy] = toSteps([
+    { title: "核对费用规则", type: "Research", difficulty: "Medium", rationale: "确认哪些费用需要登记。", kickoff: " 打开报销手册，记下一条费用规则。 " },
+    { title: "录入账目" },
+  ], "2026-12-01", 14, ids);
+  const saved = validatePlan(goal([chapter("c1", [step("parent", { children: [research, legacy] })])]));
+  const children = saved.phases[0].steps[0].children ?? [];
+  assert.deepEqual(children.map(({ type, difficulty, rationale, kickoff }) => [type, difficulty, rationale, kickoff]), [
+    ["Research", "Medium", "确认哪些费用需要登记。", "打开报销手册，记下一条费用规则。"],
+    ["Action", "Easy", undefined, undefined],
+  ]);
+});
 
 test("unfinished items carry to today, a missed habit run is skipped instead", () => {
   const tasks = [
@@ -86,20 +101,6 @@ test("a split step is cleared when all its pieces are", () => {
   assert.equal(isCleared({ ...parent, children: [parent.children![0], { ...parent.children![1], doneOn: "2026-12-01" }] }), true);
   const g = goal([chapter("c1", [parent], { status: "current" })]);
   assert.equal(chapterCleared(g.phases[0]), false);
-});
-
-test("old sub-goals fold into the step they broke down, with their day items", () => {
-  const root = goal([chapter("c1", [step("s"), step("t")], { status: "current" })], { id: "root" });
-  const sub: PlanResponse = { ...goal([chapter("x1", [step("s"), step("k")]), chapter("x2", [step("m")])]), id: "sub", parentId: "root", parentStepId: "s" };
-  const r = foldSubGoals([root, sub], [item("i", "2026-12-01", { planId: "sub", stepId: "k" }), item("whole", "2026-12-01", { planId: "root", stepId: "s" })]);
-  assert.deepEqual(r.tasks.map((t) => t.id), ["i"], "the item for the whole step gives way to its pieces");
-  assert.equal(r.changed, true);
-  assert.deepEqual(r.plans.map((p) => p.id), ["root"]);
-  const kids = r.plans[0].phases[0].steps[0].children!;
-  assert.equal(kids.length, 3, "both chapters, in order");
-  assert.notEqual(kids[0].id, "s", "a clashing id is renamed");
-  assert.deepEqual([r.tasks[0].planId, r.tasks[0].stepId], ["root", "k"]);
-  assert.equal(foldSubGoals(r.plans, r.tasks).changed, false);
 });
 
 test("habits must be done in full: a skipped run is made up after the rule ends", () => {
@@ -169,4 +170,32 @@ test("unchecking a completed child reopens its chapter and preserves sibling pro
   const derived = goal([chapter("intro", [step("parent", { children: [step("a", {doneOn: today})] })])]);
   const reopened = checkpointCompletion([derived], checked.tasks, "g", "parent", false, today);
   assert.equal(chapterCleared(reopened.plans[0].phases[0]), false);
+});
+
+test("pullExtraHabitRun brings subsequent recurring runs into today without duplicating tomorrow", () => {
+  const today = "2026-12-09";
+  const plan = prepareGoal({
+    id: "sleep", goal: "11点前入睡", summary: "", motivationalQuote: "", createdAt: 1,
+    phases: [{
+      id: "ch1", title: "第一章", description: "", duration: "5天",
+      steps: toSteps([{ title: "晨间光照", estimatedDuration: "15分钟", frequency: "每天", times: 3 }], today, 5),
+    }],
+  }, today);
+  const step = plan.phases[0].steps[0];
+  const day1 = assembleDay(plan, [], today, []).map((t) => ({ ...t, done: true }));
+  assert.equal(day1.length, 1);
+
+  const after1 = pullExtraHabitRun([plan], day1, today, () => "run-2")!;
+  assert.equal(after1.length, 2);
+  assert.equal(after1[1].date, today);
+  assert.equal(after1[1].occurrence, "2026-12-10");
+  // Tomorrow (2026-12-10) already has its occurrence pulled into today, so habitsDue skips it.
+  assert.equal(habitsDue(plan, "2026-12-10", after1).length, 0);
+
+  const after2 = pullExtraHabitRun([plan], after1, today, () => "run-3")!;
+  assert.equal(after2.length, 3);
+  assert.equal(after2[2].occurrence, "2026-12-11");
+  // All 3 runs are now scheduled/done, so no more runs are pulled.
+  assert.equal(pullExtraHabitRun([plan], after2, today, () => "run-4"), undefined);
+  assert.equal(after2.every((t) => t.stepId === step.id), true);
 });

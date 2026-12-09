@@ -4,6 +4,7 @@ import {
   streamOpenRouter,
   OpenRouterError,
 } from "../src/features/goals/server/openrouter.ts";
+import { completeJson, object, quickCompletion, string } from "../src/features/goals/server/ai.ts";
 import { generateGoalPlan } from "../src/features/goals/server/generate.ts";
 import { validIntake } from "../src/features/goals/intake.ts";
 const frame = (content: string) =>
@@ -93,6 +94,35 @@ test("mid-stream provider errors, length limits and truncated connections fail r
     );
   }
 });
+test("quick replies use the fast model even when a different planning model is configured", async (t) => {
+  const previousKey = process.env.OPENROUTER_API_KEY;
+  const previousModel = process.env.OPENROUTER_MODEL;
+  process.env.OPENROUTER_API_KEY = "test-key";
+  process.env.OPENROUTER_MODEL = "test/planning";
+  t.after(() => {
+    if (previousKey === undefined) delete process.env.OPENROUTER_API_KEY;
+    else process.env.OPENROUTER_API_KEY = previousKey;
+    if (previousModel === undefined) delete process.env.OPENROUTER_MODEL;
+    else process.env.OPENROUTER_MODEL = previousModel;
+  });
+  const requests: { model: string; reasoning?: { effort: string } }[] = [];
+  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+    const payload = JSON.parse(String(init.body));
+    requests.push({ model: payload.model, reasoning: payload.reasoning });
+    return response(frame('{"question":"目标是什么？"}') + "data: [DONE]\r\n\r\n");
+  });
+
+  const result = await completeJson(
+    "clarify", object({ question: string }), "goal_coach", AbortSignal.timeout(1000),
+    quickCompletion,
+  );
+  assert.deepEqual(result, { question: "目标是什么？" });
+  await completeJson("plan", object({ question: string }), "chapter", AbortSignal.timeout(1000));
+  assert.deepEqual(requests, [
+    { model: "google/gemini-3.1-flash-lite", reasoning: { effort: "low" } },
+    { model: "test/planning", reasoning: undefined },
+  ]);
+});
 test("goal generation preserves partial/final identity and uses confirmed context", async (t) => {
   const previousKey = process.env.OPENROUTER_API_KEY,
     previousModel = process.env.OPENROUTER_MODEL;
@@ -115,7 +145,10 @@ test("goal generation preserves partial/final identity and uses confirmed contex
     globalThis,
     "fetch",
     async (_url: unknown, init: RequestInit) => {
-      sentPrompt = JSON.parse(String(init.body)).messages[0].content;
+      const payload = JSON.parse(String(init.body));
+      assert.equal(payload.model, "test/model");
+      assert.equal(payload.reasoning, undefined);
+      sentPrompt = payload.messages[0].content;
       return response(
         frame('{"goal":"整理素材",') +
           frame(

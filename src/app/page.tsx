@@ -1,107 +1,96 @@
 "use client";
 import { Suspense, useEffect, useRef, useState } from "react";
-import { Loader2, Plus } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { ArrowRight, Loader2, MessageCircle, MessageCircleQuestion, Plus, Repeat, RotateCcw } from "lucide-react";
 import dynamic from "next/dynamic";
-import { useSearchParams } from "next/navigation";
 import { useStore } from "@/lib/store";
-import { localDate } from "@/lib/goal-data";
-import { generatePlan } from "@/features/goals/client";
-import type { GoalBrief } from "@/features/goals/intake";
-import {
-  Difficulty,
-  TaskType,
-  type PlanResponse,
-  type PlanStep,
-} from "@/features/goals/types";
-import { AppNavigation } from "@/components/AppNavigation";
-import { GoalTrail, GoalTree } from "@/components/GoalTree";
-import { GoalIntake } from "@/components/GoalIntake";
-import { GoalCoach } from "@/components/GoalCoach";
-import { StepLayer } from "@/components/StepLayer";
-import { fetchSplit } from "@/features/goals/day-client";
-import { RepeatChip } from "@/components/RepeatChip";
-import { ChapterPath, PathPlaceholder } from "@/components/ChapterPath";
-import { currentChapter, findPath, prepareGoal, toSteps } from "@/lib/days";
-import { canBreakDown } from "@/lib/scheduler";
-import { toast } from "sonner";
+import { Difficulty, TaskType, type PlanStep } from "@/features/goals/types";
+import { ChapterPath } from "@/components/ChapterPath";
+import { ConversationList } from "@/components/ConversationList";
+import { HistoryDetails } from "@/components/History";
+import { TodayBoard } from "@/components/TodayBoard";
+import { Button } from "@/components/ui/button";
+import { PlanStats } from "@/features/goals/components/PlanStats";
+import { chapterCleared, currentChapter, findPath, inPlan, planStatus } from "@/lib/days";
+import { canBreakDown, describeRule, habitProgress, seriesKey, stepKind } from "@/lib/scheduler";
+import { explainGoal } from "@/lib/coach-remark";
+import { goalFocus, useCoachRoute } from "@/lib/coach-route";
+import { splitJobKey, splitStepAsync, useJobs } from "@/lib/jobs";
+
 const PlanExport = dynamic(
   () => import("@/features/goals/components/PlanDisplay").then((m) => m.PlanExport),
   { ssr: false, loading: () => null },
 );
-function Goals() {
-  const plans = useStore((s) => s.plans),
-    language = useStore((s) => s.language),
-    setLanguage = useStore((s) => s.setLanguage),
-    addPlan = useStore((s) => s.addPlan),
-    deletePlan = useStore((s) => s.deletePlan),
-    restore = useStore((s) => s.restore);
-  const [mounted, setMounted] = useState(false),
-    [activeId, setActiveId] = useState<string | null>(null),
-    [loading, setLoading] = useState(false),
-    [partial, setPartial] = useState<PlanResponse | null>(null),
-    [error, setError] = useState(""),
-    // The rabbit hole inside one goal: the chain of checkpoints opened, outermost first.
-    [focus, setFocus] = useState<string[]>([]),
-    [splitting, setSplitting] = useState<string | null>(null);
-  const params = useSearchParams();
-  // Direction of travel through the checkpoint tree, for the dig-in / climb-out motion.
-  const [drill, setDrill] = useState<"down" | "up" | null>(null);
-  const prevDepth = useRef(0);
+
+function Workspace() {
+  const language = useStore((s) => s.language);
+  const addPlan = useStore((s) => s.addPlan);
+  const tasks = useStore((s) => s.tasks);
+  const schedulePlan = useStore((s) => s.schedulePlan);
+  const resetPlan = useStore((s) => s.resetPlan);
+  const router = useRouter();
+  const { screen, mode, plan: saved, coachHref } = useCoachRoute();
+  const title = useRef<HTMLHeadingElement>(null);
+  const activeId = saved?.id ?? null;
+  const [mounted, setMounted] = useState(false);
+  const [focus, setFocus] = useState<string[]>([]);
+  const activeJobs = useJobs((s) => s.active);
+  const failedJobs = useJobs((s) => s.failed);
+
+  useEffect(() => { setFocus([]); }, [activeId]);
+  useEffect(() => { setMounted(true); }, []);
+
   useEffect(() => {
-    setDrill(focus.length > prevDepth.current ? "down" : focus.length < prevDepth.current ? "up" : null);
-    prevDepth.current = focus.length;
-  }, [focus.length]);
-  useEffect(() => setFocus([]), [activeId]);
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-  useEffect(() => {
-    if (params.get("goal")) setActiveId(params.get("goal"));
-  }, [params]);
-  const saved = plans.find((p) => p.id === activeId),
-    plan = partial || saved;
-  const intake = !plan && !loading;
-  async function generate({ goal, context }: GoalBrief) {
-    if (!goal || loading) return false;
-    setError("");
-    setLoading(true);
-    try {
-      const result = await generatePlan(goal, language, setPartial, context);
-      addPlan(prepareGoal(result, useStore.getState().plans, localDate(new Date()), [context, goal].filter(Boolean).join("\n")));
-      setActiveId(result.id);
-      return true;
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "生成失败");
-      return false;
-    } finally {
-      setPartial(null);
-      setLoading(false);
-    }
+    if (!mounted || screen !== "goal" || !activeId || goalFocus.id !== activeId) return;
+    goalFocus.id = undefined;
+    window.scrollTo({ top: 0 });
+    title.current?.focus({ preventScroll: true });
+  }, [mounted, screen, activeId]);
+
+  if (!mounted) return null;
+
+  // Screen 1: Today (one focus: do today's tasks)
+  if (screen === "today") {
+    return (
+      <main className="focus-workspace app-frame">
+        <TodayBoard />
+      </main>
+    );
   }
-  function manual({ goal }: GoalBrief) {
-    if (!goal || loading) return;
-    const id = crypto.randomUUID();
-    addPlan(prepareGoal({
-      id,
-      goal,
-      summary: "",
-      motivationalQuote: "",
-      createdAt: Date.now(),
-      phases: [{ id: crypto.randomUUID(), title: "第一章", description: "", duration: "", steps: [] }],
-    }, plans, localDate(new Date())));
-    setActiveId(id);
+
+  // Screen 2: My Goals (one focus: manage goals & drafts)
+  if (screen === "goals") {
+    return (
+      <main className="focus-workspace app-frame">
+        <ConversationList />
+      </main>
+    );
   }
+
+  // Screen 3 & 4: Welcome / Full-screen Chat (CoachWidget owns the viewport)
+  if (screen !== "goal" || !saved) return null;
+
+  const scheduled = inPlan(saved, tasks);
+  const hasSteps = saved.phases.some((p) => p.steps.length > 0);
+  const steps = saved.phases.flatMap((p) => p.steps);
+  const chapters = saved.phases;
+  const current = currentChapter(saved);
+  const chapterAt = current ? chapters.findIndex((p) => p.id === current.id) : -1;
+  const status = planStatus(saved, tasks);
+  const allDone = status === "done";
+  const allSkipped = status === "skipped";
+
   function addStep(form: FormData) {
     if (!saved) return;
     const raw = String(form.get("title") || "").trim();
     if (!raw) return;
-    // "跑步 30分钟" / "写提纲 1小时" → title + duration, so no separate field is needed
     const m = raw.match(/^(.*?)[\s,，·]*(\d+(?:\.\d+)?\s*(?:分钟|min|小时|h))$/i);
-    const title = (m?.[1] || raw).trim() || raw;
+    const stepTitle = (m?.[1] || raw).trim() || raw;
     if (m && !form.get("duration")) form.set("duration", m[2]);
     const step: PlanStep = {
       id: crypto.randomUUID(),
-      title,
+      title: stepTitle,
       description: String(form.get("description") || ""),
       estimatedDuration: String(form.get("duration") || "待估算"),
       difficulty: Difficulty.Easy,
@@ -110,158 +99,175 @@ function Goals() {
     };
     const phases = saved.phases.length
       ? saved.phases
-      : [
-          {
-            id: crypto.randomUUID(),
-            title: "第一章",
-            description: "",
-            duration: "",
-            status: "current" as const,
-            steps: [],
-          },
-        ];
+      : [{ id: crypto.randomUUID(), title: "第一章", description: "", duration: "", status: "current" as const, steps: [] }];
     const target = currentChapter({ ...saved, phases })?.id ?? phases[phases.length - 1].id;
     addPlan({
       ...saved,
       phases: phases.map((p) => (p.id === target ? { ...p, steps: [...p.steps, step] } : p)),
     });
   }
-  if (!mounted) return null;
-  const steps = saved?.phases.flatMap((p) => p.steps) ?? [];
-  /** Open a checkpoint: a split one shows its next layer; one still bigger than an hour is split first. */
-  async function open(stepId: string) {
-    if (!saved || splitting) return;
-    const step = findPath(saved, stepId)?.path.at(-1);
-    if (!step) return;
-    if (!step.children?.length) {
-      if (!canBreakDown(step)) return;
-      setSplitting(step.id);
-      try {
-        const drafts = await fetchSplit(saved, step, language);
-        useStore.getState().splitStep(saved.id, step.id, toSteps(drafts, localDate(new Date()), findPath(saved, stepId)?.phase.estimatedDays));
-      } catch (e) {
-        toast.error(e instanceof Error ? e.message : "没拆出来");
-        return;
-      } finally {
-        setSplitting(null);
-      }
+
+  const isSplitting = (stepId: string) => Boolean(saved && activeJobs[splitJobKey(saved.id, stepId)]);
+  const splitFailed = (stepId: string) => Boolean(saved && failedJobs[splitJobKey(saved.id, stepId)]);
+
+  function toggle(stepId: string) {
+    if (!saved) return;
+    const where = findPath(saved, stepId);
+    if (!where) return;
+    const path = where.path.map((s) => s.id);
+    if (focus.includes(stepId)) {
+      setFocus(path.slice(0, -1));
+      return;
     }
-    setFocus(findPath(useStore.getState().plans.find((p) => p.id === saved.id)!, stepId)?.path.map((s) => s.id) ?? []);
+    const step = where.path.at(-1)!;
+    if (!step.children?.length && !canBreakDown(step)) return;
+    setFocus(path);
+    if (!step.children?.length) void splitStepAsync(saved.id, step.id).catch(() => {});
   }
-  const chapters = plan?.phases ?? [];
-  const current = saved && currentChapter(saved);
-  const chapterAt = current ? chapters.findIndex((p) => p.id === current.id) : -1;
-  const goalIndex = (
-    <aside key="goals" aria-label="目标" className="goal-index">
-      <div className="goal-index-head">
-        <h2 className="workspace-eyebrow">目标 {plans.length > 0 && <span className="tabular-nums">{plans.length}</span>}</h2>
-        <button
-          disabled={loading}
-          onClick={() => { setActiveId(null); setError(""); }}
-          aria-current={!activeId ? "true" : undefined}
-          className="goal-new"
-        >
-          <Plus size={15} strokeWidth={2.75} /> 新目标
-        </button>
-      </div>
-      {!plans.length && (
-        <p className="goal-index-empty">聊定的目标会列在这里。已有备份？用右上角的导入。</p>
+
+  function stepStatus(step: PlanStep) {
+    if (step.children?.length || !saved) return null;
+    const busy = isSplitting(step.id);
+    const failed = splitFailed(step.id);
+    if (!busy && !failed) return null;
+    return <>
+      {busy && (
+        <p role="status" className="flex items-center gap-2 py-2 text-sm text-paddle"><Loader2 size={14} className="animate-spin" /> 在拆成一小时以内的小关卡…</p>
       )}
-      <GoalTree
-        plans={plans}
-        activeId={activeId}
-        disabled={loading}
-        onSelect={(id) => { setActiveId(id); setError(""); }}
-        onDelete={(p) => {
-          const removed = deletePlan(p.id);
-          if (removed.plans.some((r) => r.id === activeId)) setActiveId(null);
-          const extra = removed.plans.length - 1;
-          toast(`已删除「${p.goal}」${extra ? `和 ${extra} 个子拆解` : ""}`, {
-            action: { label: "撤销", onClick: () => restore(removed) },
-          });
-        }}
-      />
-    </aside>
-  );
-  const workspace = (
-    <section key="workspace" className="goal-main">
-      {/* The coach stands beside her conversation; both stay mounted so a draft survives visiting a saved goal. */}
-      <div className="intake" hidden={!intake}>
-        <div className="coach-portrait"><GoalCoach /></div>
-        <GoalIntake visible={intake} error={error} language={language} onLanguage={setLanguage}
-          onGenerate={generate} onManual={manual} />
-      </div>
+      {failed && !busy && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
+          <button type="button" onClick={() => void splitStepAsync(saved.id, step.id).catch(() => {})} className="inline-flex items-center gap-1 font-semibold text-paddle hover:text-ink">
+            <RotateCcw size={13} /> 重试
+          </button>
+        </div>
+      )}
+    </>;
+  }
 
-      {loading && !partial && <PathPlaceholder />}
+  function openCoach() {
+    window.history.replaceState(null, "", coachHref("float"));
+  }
 
-      {plan && (
-        <article key={plan.id ?? "draft"} className={`goal-sheet ${drill === "down" ? "drill-down" : drill === "up" ? "drill-up" : "animate-fade-in"}`}>
+  function startNow() {
+    if (!saved) return;
+    schedulePlan(saved.id);
+    router.push("/?tab=today");
+  }
+
+  return (
+    <main className="goal-workspace text-ink">
+      <div className="goal-single app-frame">
+        <article key={saved.id} className="goal-sheet animate-fade-in">
           <header className="goal-sheet-head">
-            {saved && <GoalTrail plans={plans} id={saved.id} disabled={loading} onSelect={(id) => { setActiveId(id); setError(""); }} />}
-            {chapterAt >= 0 && chapters.length > 1 && (
-              <p className="workspace-eyebrow">第 <span className="tabular-nums">{chapterAt + 1}/{chapters.length}</span> 章 · {chapters[chapterAt].title}</p>
-            )}
-            <div className="group flex items-start gap-4">
-              <h1 className="display-title min-w-0 flex-1">{plan.goal}</h1>
-              {saved && !loading && saved.phases.some((p) => p.steps.length) && (
-                <div className="mt-1 opacity-100 transition-opacity lg:opacity-0 lg:group-hover:opacity-100 lg:focus-within:opacity-100"><PlanExport plan={saved} language={language} /></div>
+            <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-muted-foreground">
+              <span className="goals-hub-badge" data-kind={allDone ? "ready" : allSkipped ? "chat" : scheduled ? "active" : "ready"}>
+                {allDone ? "已通关" : allSkipped ? "已全部跳过" : scheduled ? "进行中" : "待开始"}
+              </span>
+              {chapterAt >= 0 && (
+                <span className="tabular-nums">
+                  第 {chapterAt + 1}{chapters.length > 1 && `/${chapters.length}`} 章 · {chapters[chapterAt].title}
+                </span>
               )}
             </div>
+
+            <div className="group flex items-start gap-4">
+              <h1 ref={title} tabIndex={-1} className="display-title min-w-0 flex-1">{saved.goal}</h1>
+              {hasSteps && (
+                <div className="mt-1 opacity-100 transition-opacity lg:opacity-0 lg:group-hover:opacity-100 lg:focus-within:opacity-100">
+                  <PlanExport plan={saved} language={language} />
+                </div>
+              )}
+            </div>
+
+            {/* One clear primary action bar */}
+            {!scheduled && hasSteps ? (
+              <div className="goal-cta-bar">
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-bold text-ink">路线已拆好，确认后就排进「今天」</p>
+                  <p className="text-xs text-muted-foreground">可以先看看下面关卡，想调整随时找教练聊。</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button variant="paddle" onClick={startNow}>
+                    开始执行 <ArrowRight size={15} aria-hidden />
+                  </Button>
+                  <Button variant="ghost" onClick={openCoach}>
+                    <MessageCircle size={15} aria-hidden /> 让教练调整
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                {allSkipped ? (
+                  <Button variant="paddle" size="sm" onClick={() => resetPlan(saved.id)}>
+                    <RotateCcw size={14} aria-hidden /> 重新开始
+                  </Button>
+                ) : scheduled && !allDone ? (
+                  <Link href="/?tab=today" className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-paddle px-4 text-sm font-bold text-white hover:bg-ink">
+                    {current && chapterCleared(current) ? "去「今天」通关" : "去做今天的任务"} <ArrowRight size={14} aria-hidden />
+                  </Link>
+                ) : null}
+                <Button variant="ghost" size="sm" onClick={openCoach}>
+                  <MessageCircle size={14} aria-hidden /> 找教练聊聊
+                </Button>
+                {saved.summary.trim() && (
+                  <button
+                    type="button"
+                    className="goal-why"
+                    onClick={() => {
+                      if (mode === "closed") openCoach();
+                      explainGoal(saved, language);
+                    }}
+                  >
+                    <MessageCircleQuestion size={15} aria-hidden /> {language === "en" ? "Why this path?" : "为什么这样拆？"}
+                  </button>
+                )}
+              </div>
+            )}
+
+            <PlanStats plan={saved} language={language} />
           </header>
 
-          {loading || !saved ? (
-            // Same shape as the finished goal, so nothing jumps when it lands.
-            <ChapterPath preview disabled onBreakdown={() => {}} plan={{
-              ...plan,
-              phases: (plan.phases ?? []).map((p, i) => ({ ...p, steps: p.steps ?? [], status: i === 0 ? "current" as const : "locked" as const })),
-            }} />
-          ) : focus.length ? (
-            <StepLayer key={focus.at(-1)} plan={saved} stepId={focus.at(-1)!} splitting={splitting}
-              onOpen={(id) => void open(id)}
-              onClimb={(depth) => setFocus(depth < 0 ? [] : focus.slice(0, depth + 1))} />
-          ) : (
-            <ChapterPath
-              plan={saved}
-              disabled={loading}
-              stepAction={(step) => <>
-                <RepeatChip plan={saved} step={step} />
-                {splitting === step.id && <Loader2 size={14} className="animate-spin text-paddle" />}
-              </>}
-              onBreakdown={(stepId) => void open(stepId)}
-              addStep={
-                <form
-                  onSubmit={(e) => { e.preventDefault(); addStep(new FormData(e.currentTarget)); e.currentTarget.reset(); }}
-                  className="add-step"
-                >
-                  <Plus size={16} className="text-paddle shrink-0" />
-                  <input aria-label="添加关卡" name="title" required autoComplete="off"
-                    placeholder={steps.length ? "再加一个关卡" : "第一个关卡，如「列出作品清单」"}
-                    className="flex-1 bg-transparent py-3 text-sm placeholder:text-ink/35 focus:outline-none" />
-                </form>
-              }
-            />
-          )}
+          <ChapterPath
+            plan={saved}
+            expanded={focus}
+            stepStatus={stepStatus}
+            stepAction={(step) => {
+              const rule = stepKind(step) === "habit" ? step.recurrence : undefined;
+              const p = rule ? habitProgress(rule, tasks, seriesKey(saved.id, step.id)) : null;
+              return <>
+                {rule && p && (
+                  <span title={describeRule(rule)} className="inline-flex items-center gap-1 rounded-md bg-ink/5 px-2 py-1 text-xs font-semibold tabular-nums">
+                    <Repeat size={13} className="text-paddle" /> {p.done}/{p.target}
+                  </span>
+                )}
+                {isSplitting(step.id) && <Loader2 size={14} className="animate-spin text-paddle" />}
+              </>;
+            }}
+            onBreakdown={toggle}
+            addStep={
+              <form
+                onSubmit={(e) => { e.preventDefault(); addStep(new FormData(e.currentTarget)); e.currentTarget.reset(); }}
+                className="add-step"
+              >
+                <Plus size={16} className="text-paddle shrink-0" />
+                <input aria-label="添加关卡" name="title" required autoComplete="off"
+                  placeholder={steps.length ? "再加一个关卡" : "第一个关卡，如「列出作品清单」"}
+                  className="flex-1 bg-transparent py-3 text-sm placeholder:text-ink/35 focus:outline-none" />
+              </form>
+            }
+          />
+
+          <HistoryDetails planId={saved.id} className="plan-history mt-10" />
         </article>
-      )}
-    </section>
-  );
-  return (
-    <>
-      <AppNavigation />
-      <main className="goal-workspace text-ink" data-intake={intake ? "" : undefined}>
-        {/* The conversation comes first when it is the task; the index keeps its rail on wide screens either way. */}
-        <div className="goal-board app-frame app-grid">
-          {intake ? [workspace, goalIndex] : [goalIndex, workspace]}
-        </div>
-      </main>
-    </>
+      </div>
+    </main>
   );
 }
 
 export default function Page() {
   return (
     <Suspense fallback={null}>
-      <Goals />
+      <Workspace />
     </Suspense>
   );
 }

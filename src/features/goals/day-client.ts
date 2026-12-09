@@ -10,6 +10,7 @@ type History = { date: string; items: { title: string; done: boolean }[] }[];
 export interface SplitRequest {
   language?: Language;
   goal: string;
+  context?: string;
   chapter: { title: string; outcome?: string };
   /** Titles from the top-level checkpoint down to (not including) the step. */
   path: string[];
@@ -21,6 +22,7 @@ export interface SplitRequest {
 export interface ChapterRequest {
   language?: Language;
   goal: string;
+  context?: string;
   mode: "open" | "extend";
   chapter: { title: string; outcome?: string; estimatedDays?: number; checkpoints?: { title: string; done: boolean }[] };
   path: { title: string; outcome?: string; status?: string; daysUsed: number; estimatedDays?: number }[];
@@ -61,22 +63,22 @@ export async function fetchSplit(plan: PlanResponse, step: PlanStep, language: L
   const parent = where?.path.at(-2);
   const siblings = parent?.children ?? where?.phase.steps ?? [];
   const req: SplitRequest = {
-    language, goal: plan.goal,
+    language, goal: plan.goal, context: plan.context,
     chapter: { title: where?.phase.title ?? "", outcome: where?.phase.outcome },
     path: (where?.path.slice(0, -1) ?? []).map((s) => s.title),
     step: { title: step.title, description: step.description, estimatedDuration: step.estimatedDuration },
     done: siblings.filter((s) => s.id !== step.id && isCleared(s)).map((s) => s.title),
   };
-  return (await post<{ steps: StepDraft[] }>("/api/split", req)).steps;
+  return (await post<{ steps: StepDraft[] }>("/api/split", req, AbortSignal.timeout(95_000))).steps;
 }
 
 export async function fetchChapter(plan: PlanResponse, chapter: PlanPhase, mode: "open" | "extend", tasks: ScheduledTask[], language: Language): Promise<StepDraft[]> {
   const today = localDate(new Date());
   const req: ChapterRequest = {
-    language, goal: plan.goal, mode,
+    language, goal: plan.goal, context: plan.context, mode,
     chapter: { title: chapter.title, outcome: chapter.outcome, estimatedDays: chapter.estimatedDays, checkpoints: checkpoints(chapter).map((s) => ({ title: s.title, done: isCleared(s) })) },
     path: plan.phases.map((p) => ({ title: p.title, outcome: p.outcome, status: p.status, daysUsed: chapterProgress(plan, p, tasks).days, estimatedDays: p.estimatedDays })),
     history: recent(plan, tasks, today),
   };
-  return (await post<{ steps: StepDraft[] }>("/api/chapter", req)).steps;
+  return (await post<{ steps: StepDraft[] }>("/api/chapter", req, AbortSignal.timeout(95_000))).steps;
 }

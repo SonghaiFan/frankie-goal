@@ -6,10 +6,9 @@
  * a day's list is simply the next leaves of the current chapter, in order, up to the day's budget, plus the
  * repeat runs due that day. Only the AI splits; order, budget, carry-over and repeats are decided here.
  */
-import type { Pace, PlanPhase, PlanResponse, PlanStep } from "../features/goals/types";
+import { Difficulty, TaskType, type Pace, type PlanPhase, type PlanResponse, type PlanStep } from "../features/goals/types.ts";
 import type { ScheduledTask } from "./goal-data";
-import { localDate, parseLocalDate } from "./goal-data.ts";
-import { addDays, effortMinutes, habitProgress, minutesFromText, parseFrequency, ruleDates, seriesKey, stepKind, targetCount } from "./scheduler.ts";
+import { addDays, daysBetween, effortMinutes, habitProgress, minutesFromText, parseFrequency, ruleDates, seriesKey, stepKind, targetCount, weekday } from "./scheduler.ts";
 import { defaultPace } from "./defaults.ts";
 
 export const ALL_DAYS = [1, 2, 3, 4, 5, 6, 0];
@@ -21,8 +20,20 @@ export const LEAF_MINUTES = 60;
 /** Splitting stops here even if the AI keeps estimating big pieces. */
 export const MAX_DEPTH = 4;
 
-const daysBetween = (a: string, b: string) => Math.round((parseLocalDate(b).getTime() - parseLocalDate(a).getTime()) / 86400000);
-const weekday = (d: string) => parseLocalDate(d).getDay();
+export const nextOrder = (tasks: ScheduledTask[], planId: string, date: string) =>
+  tasks.reduce((n, t) => (t.date === date && t.planId === planId ? Math.max(n, (t.order ?? 0) + 1) : n), 0);
+
+export const taskTitle = (task: ScheduledTask, plans: PlanResponse[]) => {
+  if (task.title) return task.title;
+  const plan = plans.find((p) => p.id === task.planId);
+  return (plan && findPath(plan, task.stepId)?.path.at(-1)?.title) || "未命名";
+};
+
+export function planStatus(plan: PlanResponse, tasks: ScheduledTask[]): "done" | "skipped" | "active" | "ready" {
+  const closed = plan.phases.length > 0 && plan.phases.every((p) => p.status === "done" || p.status === "skipped");
+  if (closed) return plan.phases.some((p) => p.status === "done") ? "done" : "skipped";
+  return inPlan(plan, tasks) ? "active" : "ready";
+}
 
 // ---------------------------------------------------------------------------
 // The checkpoint tree
@@ -122,11 +133,6 @@ export const chapterCleared = (phase: PlanPhase) => {
 };
 
 export const currentChapter = (plan: PlanResponse) => plan.phases.find((p) => p.status === "current");
-/** The next chapter that is still locked, after `phaseId` (or after the current one). */
-export function nextLocked(plan: PlanResponse, phaseId?: string) {
-  const from = plan.phases.findIndex((p) => p.id === (phaseId ?? currentChapter(plan)?.id));
-  return plan.phases.slice(from + 1).find((p) => p.status === "locked");
-}
 
 export interface ChapterProgress {
   cleared: number;
@@ -211,6 +217,73 @@ export function activeRepeats(plan: PlanResponse, tasks: ScheduledTask[], today:
     }
   }
   return out;
+}
+
+/**
+ * Pull one more run of an active recurring task into `today` when the user wants to do more.
+ * Moves an existing future unchecked run if present, otherwise creates the next upcoming occurrence
+ * (preserving a unique `occurrence` date so tomorrow will not duplicate it and export stays valid).
+ */
+export function pullExtraHabitRun(
+  plans: PlanResponse[],
+  tasks: ScheduledTask[],
+  today: string,
+  newId: () => string = () => crypto.randomUUID(),
+): ScheduledTask[] | undefined {
+  for (const plan of plans) {
+    for (const phase of plan.phases) {
+      if (phase.status === "locked" || phase.status === "skipped") continue;
+      for (const { step } of walk(phase.steps)) {
+        const rule = step.recurrence;
+        if (!rule || !isHabit(step)) continue;
+        const series = seriesKey(plan.id, step.id);
+        const seriesTasks = tasks.filter((t) => t.seriesId === series && !t.skipped);
+        const target = targetCount(rule);
+        if (seriesTasks.length >= target) continue;
+
+        // If a future unchecked run already exists for this series, pull it to today.
+        const futureRun = seriesTasks
+          .filter((t) => !t.done && t.date > today)
+          .sort((a, b) => a.date.localeCompare(b.date))[0];
+        const order = tasks.reduce(
+          (n, t) => (t.date === today && t.planId === plan.id ? Math.max(n, (t.order ?? 0) + 1) : n),
+          0,
+        );
+        if (futureRun) {
+          return tasks.map((t) => (t.id === futureRun.id ? { ...t, date: today, order } : t));
+        }
+
+        // Otherwise find the next unused occurrence date (from rule dates or subsequent days).
+        const used = new Set(tasks.filter((t) => t.seriesId === series).map((t) => t.occurrence ?? t.date));
+        const candidates = ruleDates(rule).filter((d) => !used.has(d));
+        let occurrence = candidates[0];
+        if (!occurrence) {
+          let probe = today;
+          for (let i = 0; i < 365; i++) {
+            if (!used.has(probe)) { occurrence = probe; break; }
+            probe = addDays(probe, 1);
+          }
+        }
+        if (!occurrence) continue;
+        const entry: ScheduledTask = {
+          id: newId(),
+          planId: plan.id,
+          stepId: step.id,
+          date: today,
+          done: false,
+          kind: "occurrence",
+          seriesId: series,
+          occurrence,
+          title: step.title,
+          minutes: rule.minutes,
+          chapterId: phase.id,
+          order,
+        };
+        return [...tasks, entry];
+      }
+    }
+  }
+  return undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -327,21 +400,33 @@ export function streak(tasks: ScheduledTask[], today: string) {
   return n;
 }
 
-export const todayString = () => localDate(new Date());
-
 // ---------------------------------------------------------------------------
 // From AI output to the tree
 
-export interface StepDraft { title: string; description?: string; estimatedDuration?: string; frequency?: string; times?: number }
+export interface StepDraft {
+  title: string;
+  description?: string;
+  rationale?: string;
+  kickoff?: string;
+  estimatedDuration?: string;
+  difficulty?: Difficulty;
+  type?: TaskType;
+  frequency?: string;
+  times?: number;
+}
 
 /** Steps from AI wording. A step the AI gave a run count becomes a repeat. */
 export function toSteps(drafts: StepDraft[], today: string, chapterDays = 14, newId: () => string = () => crypto.randomUUID()): PlanStep[] {
   return drafts.filter((d) => d.title?.trim()).map((d) => normalizeStep({
     id: newId(), title: d.title.trim(), description: d.description ?? "", estimatedDuration: d.estimatedDuration || "待估算",
-    difficulty: "Easy", type: "Action", isBreakable: (effortMinutes(d.estimatedDuration) ?? Infinity) > LEAF_MINUTES,
+    difficulty: d.difficulty && Object.values(Difficulty).includes(d.difficulty) ? d.difficulty : Difficulty.Easy,
+    type: d.type && Object.values(TaskType).includes(d.type) ? d.type : TaskType.Action,
+    isBreakable: (effortMinutes(d.estimatedDuration) ?? Infinity) > LEAF_MINUTES,
+    ...(typeof d.rationale === "string" && d.rationale.trim() ? { rationale: d.rationale.trim() } : {}),
+    ...(typeof d.kickoff === "string" && d.kickoff.trim() ? { kickoff: d.kickoff.trim() } : {}),
     ...(d.frequency?.trim() ? { frequency: d.frequency.trim() } : {}),
     ...(typeof d.times === "number" && d.times > 0 ? { times: Math.min(1000, Math.round(d.times)) } : {}),
-  } as PlanStep, today, chapterDays));
+  }, today, chapterDays));
 }
 
 /**
@@ -368,10 +453,10 @@ function normalizeStep(step: PlanStep, today: string, chapterDays: number): Plan
  * A goal fresh from the AI: first chapter current, the rest locked, cadences parsed, pace inferred.
  * `typed` is what the user wrote; the AI's title often drops "每周三小时".
  */
-export function prepareGoal(plan: PlanResponse, plans: PlanResponse[], today: string, typed = ""): PlanResponse {
+export function prepareGoal(plan: PlanResponse, today: string, typed = ""): PlanResponse {
   return {
     ...plan,
-    pace: plan.pace ?? defaultPace({ ...plan, goal: `${typed} ${plan.goal}` }, plans),
+    pace: plan.pace ?? defaultPace(`${typed} ${plan.goal}`),
     phases: plan.phases.map((p, i) => ({
       ...p,
       status: i === 0 ? "current" : "locked",
@@ -379,46 +464,4 @@ export function prepareGoal(plan: PlanResponse, plans: PlanResponse[], today: st
       steps: p.steps.map((s) => normalizeStep(s, today, p.estimatedDays ?? 14)),
     })),
   };
-}
-
-// ---------------------------------------------------------------------------
-// Sub-goals made by the old "往下拆" become children of the step they broke down
-
-/**
- * A sub-goal (`parentId` + `parentStepId`) is folded into its parent: its steps, chapter by chapter, become the
- * ordered children of that step, and its day items move to the parent goal. Deepest first; no-op when there are none.
- */
-export function foldSubGoals(plans: PlanResponse[], tasks: ScheduledTask[]) {
-  let ps = plans, ts = tasks, changed = false;
-  for (let guard = 0; guard < 20; guard++) {
-    const parentIds = new Set(ps.map((p) => p.parentId).filter(Boolean));
-    const leaf = ps.find((p) => p.parentId && p.parentStepId && !parentIds.has(p.id) && ps.some((x) => x.id === p.parentId));
-    if (!leaf) break;
-    const parent = ps.find((p) => p.id === leaf.parentId)!;
-    changed = true;
-    const taken = new Set([...parent.phases.flatMap((ph) => [...walk(ph.steps)].map((w) => w.step.id))]);
-    const rename = new Map<string, string>();
-    const copy = (s: PlanStep): PlanStep => {
-      const id = taken.has(s.id) ? `${leaf.id.slice(0, 8)}-${s.id}` : s.id;
-      taken.add(id);
-      rename.set(s.id, id);
-      return { ...s, id, ...(s.children ? { children: s.children.map(copy) } : {}) };
-    };
-    const children = leaf.phases.flatMap((ph) => ph.steps).map(copy);
-    const merged = mapTree(parent, leaf.parentStepId!, (s) => ({ ...s, children: [...(s.children ?? []), ...children] }));
-    const chapterId = findPath(merged, leaf.parentStepId!)?.phase.id;
-    ps = ps.filter((p) => p.id !== leaf.id).map((p) => (p.id === parent.id ? merged : p));
-    // An unchecked item for the whole step is replaced by the step's pieces.
-    ts = ts.filter((t) => !(t.planId === parent.id && t.stepId === leaf.parentStepId && !t.done && !t.startedAt));
-    ts = ts.map((t) => t.planId !== leaf.id ? t : {
-      ...t, planId: parent.id, stepId: rename.get(t.stepId) ?? t.stepId, chapterId,
-      ...(t.seriesId ? { seriesId: seriesKey(parent.id, rename.get(t.stepId) ?? t.stepId) } : {}),
-    });
-  }
-  // A sub-goal whose parent is gone becomes a goal of its own.
-  if (ps.some((p) => p.parentId && !ps.some((x) => x.id === p.parentId))) {
-    changed = true;
-    ps = ps.map((p) => (p.parentId && !ps.some((x) => x.id === p.parentId) ? { ...p, parentId: undefined, parentStepId: undefined } : p));
-  }
-  return { plans: ps, tasks: ts, changed };
 }

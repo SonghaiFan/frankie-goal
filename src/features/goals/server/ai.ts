@@ -1,6 +1,7 @@
-import { streamOpenRouter, OpenRouterError } from "./openrouter.ts";
+import { streamOpenRouter, OpenRouterError, planningModel, taskDifficultySchema, taskTypeSchema, type OpenRouterOptions } from "./openrouter.ts";
 
 export const string = { type: "string" };
+export const quickCompletion = { model: "google/gemini-3.1-flash-lite", reasoningEffort: "low" } as const;
 export const object = (properties: Record<string, unknown>) => ({
   type: "object",
   properties,
@@ -8,14 +9,28 @@ export const object = (properties: Record<string, unknown>) => ({
   additionalProperties: false,
 });
 
+export const stepDraftsSchema = object({
+  steps: { type: "array", items: object({
+    title: string, description: string, rationale: string, kickoff: string, estimatedDuration: string,
+    difficulty: taskDifficultySchema, type: taskTypeSchema, frequency: string, times: { type: "integer" },
+  }) },
+});
+
 /** One structured completion, collected and parsed. */
-export async function completeJson<T>(prompt: string, schema: Record<string, unknown>, name: string, signal: AbortSignal): Promise<T> {
+export async function completeJson<T>(
+  prompt: string,
+  schema: Record<string, unknown>,
+  name: string,
+  signal: AbortSignal,
+  options?: Pick<OpenRouterOptions, "model" | "reasoningEffort">,
+): Promise<T> {
   const apiKey = process.env.OPENROUTER_API_KEY;
   if (!apiKey) throw new OpenRouterError("请先配置 OPENROUTER_API_KEY 并重启服务");
   let text = "";
   for await (const chunk of streamOpenRouter(prompt, {
     apiKey,
-    model: process.env.OPENROUTER_MODEL || "google/gemini-3.1-pro-preview",
+    model: options?.model ?? planningModel(),
+    reasoningEffort: options?.reasoningEffort,
     schema,
     schemaName: name,
     signal: AbortSignal.any([signal, AbortSignal.timeout(90_000)]),

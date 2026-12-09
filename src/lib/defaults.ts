@@ -2,7 +2,7 @@
  * Defaults that let a goal become a day's list without questions.
  * Everything here is a guess the user can adjust later, never a required input.
  */
-import type { Pace, PlanResponse } from "../features/goals/types";
+import type { Pace } from "../features/goals/types";
 
 const ALL = [1, 2, 3, 4, 5, 6, 0];
 const round5 = (n: number) => Math.max(5, Math.round(n / 5) * 5);
@@ -25,18 +25,10 @@ export function inferFromText(text: string) {
   return { weekdays, dailyMinutes: daily ? clamp(round5(daily), 10, 240) : undefined };
 }
 
-/** One day's budget and available weekdays: from the goal text, else the nearest ancestor's pace, else 30′ every day. */
-export function defaultPace(plan: PlanResponse, plans: PlanResponse[]): Pace {
-  let inherited: Pace | undefined;
-  for (let p: PlanResponse | undefined = plan; p && !inherited; p = plans.find((x) => x.id === p!.parentId))
-    inherited = p.pace;
-  const chain: string[] = [];
-  for (let p: PlanResponse | undefined = plan; p; p = plans.find((x) => x.id === p!.parentId)) chain.push(p.goal);
-  const guess = inferFromText(chain.join(" "));
-  return {
-    dailyMinutes: guess.dailyMinutes ?? inherited?.dailyMinutes ?? 30,
-    weekdays: guess.weekdays.length !== 7 ? guess.weekdays : inherited?.weekdays ?? ALL,
-  };
+/** Infer the available days and time budget from the goal text. */
+export function defaultPace(text: string): Pace {
+  const { dailyMinutes, weekdays } = inferFromText(text);
+  return { dailyMinutes: dailyMinutes ?? 30, weekdays };
 }
 
 const WEEK = ["日", "一", "二", "三", "四", "五", "六"];

@@ -1,6 +1,7 @@
-import { DECOMPOSITION_METHOD } from "../../../lib/decomposition.ts";
 import type { PlanResponse, Language } from "../types";
-import { streamOpenRouter, OpenRouterError } from "./openrouter.ts";
+import { streamOpenRouter, OpenRouterError, planningModel, taskClassification, kickoffInstruction } from "./openrouter.ts";
+
+const DECOMPOSITION_METHOD = `Use first-principles decomposition: identify the necessary outcomes, preserve the parent's rationale and scope, and derive only work needed for those outcomes. Reuse existing child breakdowns rather than inventing a competing plan. Split work until each action has one observable deliverable or verifiable stopping condition within the requested time granularity. Preserve prerequisite order. Never mistake elapsed calendar duration for focused effort or reduce estimates merely to fit a deadline.`;
 interface GenOptions {
   onPartialUpdate?: (plan: PlanResponse) => void;
   signal?: AbortSignal;
@@ -119,6 +120,8 @@ export async function generateGoalPlan(
     - **Summary**: Explain the "First Principles" logic in two sentences. Why is this the most efficient path?
     - **Motivational Quote**: A short quote that fits the context.
     - **Steps**: Actionable, direct, and non-bureaucratic.
+    ${taskClassification}
+    ${kickoffInstruction}
 
     Every step ID must be unique across all phases.
     GENERATE THE JSON NOW based on this First Principles analysis.
@@ -129,7 +132,7 @@ export async function generateGoalPlan(
   let accumulatedText = "";
   for await (const content of streamOpenRouter(adaptivePrompt, {
     apiKey,
-    model: process.env.OPENROUTER_MODEL || "google/gemini-3.1-pro-preview",
+    model: planningModel(),
     signal: options.signal,
   })) {
     accumulatedText += content;

@@ -9,9 +9,10 @@ export async function generatePlan(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ goal, language, context }),
+    signal: AbortSignal.timeout(120_000),
   });
   if (!response.ok) {
-    const body = await response.json();
+    const body = await response.json().catch(() => ({}));
     throw new Error(body.error || "生成失败");
   }
   const reader = response.body?.getReader();

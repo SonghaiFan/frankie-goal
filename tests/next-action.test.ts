@@ -14,6 +14,14 @@ test("an unfinished started action can be resumed without erasing completed work
   assert.equal(nextAction([task,started],"2026-10-29")?.id,"started");
   assert.equal(nextAction([{...task,done:true},{...started,done:true}],"2026-10-29"),undefined);
 });
+test("undoing another item does not interrupt an active focus", () => {
+  const today = "2026-10-29";
+  const reopened = { ...task, date: today, order: 0, startedAt: "2026-10-29T10:00:00Z" };
+  const focused = { ...task, id: "focus", date: today, order: 1, startedAt: "2026-10-29T11:00:00Z" };
+  assert.equal(nextAction([reopened, focused], today)?.id, reopened.id);
+  assert.equal(nextAction([reopened, focused], today, focused.id)?.id, focused.id);
+  assert.equal(nextAction([reopened, { ...focused, done: true }], today, focused.id)?.id, reopened.id);
+});
 test("today's list is followed in order; habit runs count only on their day", () => {
   const a = { ...task, id: "a", date: "2026-10-29", order: 1 }, b = { ...task, id: "b", date: "2026-10-29", order: 0 };
   assert.equal(nextAction([a, b], "2026-10-29")?.id, "b");

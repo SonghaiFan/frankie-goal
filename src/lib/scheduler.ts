@@ -4,7 +4,7 @@
  *  - ruleDates / targetCount / habitProgress: habits, which must be done in full
  * Days and chapters live in days.ts.
  */
-import type { PlanResponse, PlanStep, Recurrence, WorkKind } from "../features/goals/types";
+import type { PlanStep, Recurrence, WorkKind } from "../features/goals/types";
 import type { ScheduledTask } from "./goal-data";
 import { localDate, parseLocalDate } from "./goal-data.ts";
 
@@ -14,10 +14,9 @@ export const addDays = (date: string, n: number) => {
   d.setDate(d.getDate() + n);
   return localDate(d);
 };
-const daysBetween = (a: string, b: string) => Math.round((parseLocalDate(b).getTime() - parseLocalDate(a).getTime()) / DAY);
-const weekday = (date: string) => parseLocalDate(date).getDay();
+export const daysBetween = (a: string, b: string) => Math.round((parseLocalDate(b).getTime() - parseLocalDate(a).getTime()) / DAY);
+export const weekday = (date: string) => parseLocalDate(date).getDay();
 const mondayOf = (date: string) => addDays(date, -((weekday(date) + 6) % 7));
-const maxDate = (a: string, b: string) => (a > b ? a : b);
 
 /** "30分钟" / "1.5 小时" → minutes; 30 when unknown. */
 export function minutesFromText(text: string) {
@@ -63,23 +62,6 @@ export function stepKind(step: PlanStep): WorkKind {
   return step.kind ?? (step.recurrence ? "habit" : "once");
 }
 
-export function findStep(plans: PlanResponse[], planId: string, stepId: string) {
-  const plan = plans.find((p) => p.id === planId);
-  const search = (steps: PlanStep[]): PlanStep | undefined => {
-    for (const s of steps) {
-      if (s.id === stepId) return s;
-      const hit = s.children && search(s.children);
-      if (hit) return hit;
-    }
-  };
-  for (const phase of plan?.phases ?? []) {
-    const step = search(phase.steps);
-    if (step) return { plan: plan!, phase, step, kind: stepKind(step) };
-  }
-  return undefined;
-}
-
-export const taskKind = (t: ScheduledTask) => t.kind ?? "session";
 export const seriesKey = (planId: string, stepId: string) => `${planId}:${stepId}`;
 
 // ---------------------------------------------------------------------------
@@ -180,18 +162,6 @@ export function ruleDates(r: Recurrence, opts: PlaceOptions = {}): string[] {
 
 /** How many times the habit must be done in full. */
 export const targetCount = (r: Recurrence) => r.count ?? ruleDates(r).length;
-
-/** The next rule date strictly after `after` (for make-ups). */
-export function nextRuleDate(r: Recurrence, after: string, opts: PlaceOptions = {}) {
-  const start = addDays(after, 1);
-  if (r.every === "day") {
-    const interval = r.interval ?? 1;
-    const offset = daysBetween(r.start, start);
-    const k = Math.max(0, Math.ceil(offset / interval));
-    return maxDate(start, addDays(r.start, k * interval));
-  }
-  return ruleDates({ ...r, start, until: undefined, count: 1 }, opts)[0] ?? start;
-}
 
 export function habitProgress(r: Recurrence, tasks: ScheduledTask[], series: string) {
   const runs = tasks.filter((t) => t.seriesId === series);

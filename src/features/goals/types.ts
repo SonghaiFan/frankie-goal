@@ -1,22 +1,27 @@
 export type Language = "en" | "zh";
 
-export enum Difficulty {
-  Easy = "Easy",
-  Medium = "Medium",
-  Hard = "Hard",
-}
+export const Difficulty = {
+  Easy: "Easy",
+  Medium: "Medium",
+  Hard: "Hard",
+} as const;
+export type Difficulty = (typeof Difficulty)[keyof typeof Difficulty];
 
-export enum TaskType {
-  Research = "Research",
-  Action = "Action",
-  Milestone = "Milestone",
-  Preparation = "Preparation",
-}
+export const TaskType = {
+  Research: "Research",
+  Action: "Action",
+  Milestone: "Milestone",
+  Preparation: "Preparation",
+} as const;
+export type TaskType = (typeof TaskType)[keyof typeof TaskType];
 
 export interface PlanStep {
   id: string;
   title: string;
   description: string;
+  rationale?: string;
+  /** A concrete first move for the five-minute kickoff. */
+  kickoff?: string;
   estimatedDuration: string; // e.g., "1 hour", "1.5 hours"
   difficulty: Difficulty;
   type: TaskType;
@@ -83,9 +88,8 @@ export interface Pace {
 
 export interface PlanResponse {
   id: string; // Unique ID for the plan itself
-  parentId?: string; // ID of the parent plan if this is a sub-protocol
-  parentStepId?: string;
   goal: string;
+  context?: string;
   summary: string;
   motivationalQuote: string;
   phases: PlanPhase[];

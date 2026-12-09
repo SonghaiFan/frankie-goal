@@ -47,3 +47,9 @@ next-env.d.ts
 
 # Standalone introduction build
 /_site/
+
+# Local workspace data for MCP sync
+/data/
+/.gemini/
+
+

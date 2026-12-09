@@ -1,4 +1,5 @@
 import type { ChapterStatus, PlanPhase, PlanResponse, PlanStep, Recurrence, WorkKind } from "../features/goals/types";
+import { MAX_GOAL_CONTEXT, MAX_GOAL_LENGTH, trimRemarks, type CoachThread } from "../features/goals/intake.ts";
 
 /** One item on one day's list. */
 export interface ScheduledTask {
@@ -34,8 +35,16 @@ export interface ScheduledTask {
 export interface WorkspaceData {
   plans: PlanResponse[];
   tasks: ScheduledTask[];
+  coachThreads: CoachThread[];
 }
-export const BACKUP_VERSION = 2;
+const CONVERSATION_VERSION = 1;
+
+type ConversationFile = {
+  version: typeof CONVERSATION_VERSION;
+  thread: CoachThread;
+  plan: PlanResponse | null;
+  tasks: ScheduledTask[];
+};
 
 export function localDate(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
@@ -70,6 +79,11 @@ const posInt = (v: unknown, max: number) => {
   return v as number;
 };
 const optional = <T,>(v: unknown, read: (v: unknown) => T) => (v === undefined ? undefined : read(v));
+const boundedText = (value: unknown, max: number) => {
+  const text = string(value);
+  if (text.length > max) throw new Error("对话文本过长");
+  return text;
+};
 
 function chapterStatus(v: unknown): ChapterStatus {
   if (!["locked", "current", "done", "skipped"].includes(string(v))) throw new Error("章节状态无效");
@@ -112,6 +126,8 @@ function validateStep(value: unknown, seen: Set<string>): PlanStep {
     id: s.id as string,
     title: string(s.title),
     description: string(s.description),
+    ...(typeof s.rationale === "string" && s.rationale.trim() ? { rationale: s.rationale.trim() } : {}),
+    ...(typeof s.kickoff === "string" && s.kickoff.trim() ? { kickoff: s.kickoff.trim() } : {}),
     estimatedDuration: string(s.estimatedDuration),
     difficulty: s.difficulty,
     type: s.type,
@@ -158,22 +174,21 @@ export function validatePlan(value: unknown): PlanResponse {
   return {
     id: p.id as string,
     goal: p.goal as string,
+    ...(p.context !== undefined ? { context: boundedText(p.context, MAX_GOAL_CONTEXT) } : {}),
     summary: string(p.summary),
     motivationalQuote: string(p.motivationalQuote),
     createdAt: p.createdAt as number,
     phases,
-    ...(p.parentId !== undefined ? { parentId: string(p.parentId) } : {}),
-    ...(p.parentStepId !== undefined ? { parentStepId: string(p.parentStepId) } : {}),
     ...(pace ? { pace } : {}),
     ...(p.plannedThrough !== undefined ? { plannedThrough: dateString(p.plannedThrough) } : {}),
     ...(p.scheduledOn !== undefined ? { scheduledOn: dateString(p.scheduledOn) } : {}),
   };
 }
 
-function validateTask(value: unknown, plans: PlanResponse[]): ScheduledTask {
+function validateTask(value: unknown, plan: PlanResponse | null): ScheduledTask {
   const t = record(value), planId = string(t.planId), stepId = string(t.stepId);
   const has = (steps: PlanStep[]): boolean => steps.some((s) => s.id === stepId || has(s.children ?? []));
-  if (!plans.some((p) => p.id === planId && p.phases.some((ph) => has(ph.steps))))
+  if (!plan || plan.id !== planId || !plan.phases.some((ph) => has(ph.steps)))
     throw new Error("清单引用的关卡不存在");
   if (t.kind !== undefined && !["session", "occurrence"].includes(string(t.kind))) throw new Error("清单类型无效");
   if (t.minutes !== undefined && !int(t.minutes, 1, 480)) throw new Error("分钟数无效");
@@ -200,15 +215,75 @@ function validateTask(value: unknown, plans: PlanResponse[]): ScheduledTask {
   return task;
 }
 
-/** A backup exported by this version: `{ version: 2, plans, tasks }`. Older formats are not read. */
-export function parseBackup(value: unknown): WorkspaceData {
-  const p = record(value);
-  if (p.version !== BACKUP_VERSION) throw new Error("只支持当前版本导出的备份");
-  const plans = array(p.plans).map(validatePlan);
-  if (new Set(plans.map((x) => x.id)).size !== plans.length) throw new Error("目标标识重复");
-  const tasks = array(p.tasks).map((t) => validateTask(t, plans));
+function validateThread(value: unknown): CoachThread {
+  const t = record(value);
+  const messages = array(t.messages).map((value, index) => {
+    const m = record(value);
+    const role = index % 2 === 0 ? "user" : "coach";
+    const text = boundedText(m.text, MAX_GOAL_LENGTH);
+    if (m.role !== role || !text.trim()) throw new Error("对话消息无效");
+    return { role, text } as const;
+  });
+  const remarks = t.remarks === undefined ? undefined : trimRemarks(array(t.remarks).map((value) => {
+    const r = record(value);
+    if (!int(r.after, 0, 100000)) throw new Error("对话消息无效");
+    return { id: boundedText(r.id, 128), after: r.after as number, text: boundedText(r.text, MAX_GOAL_LENGTH) };
+  }));
+  const brief = t.brief === undefined ? undefined : record(t.brief);
+  const proposal = t.proposal === undefined ? undefined : record(t.proposal);
+  const id = string(t.id);
+  if (!id || id.length > 128) throw new Error("对话标识无效");
+  if (proposal && (!string(proposal.id) || !string(proposal.taskId) ||
+      !t.planId || proposal.planId !== t.planId || proposal.from === proposal.to))
+    throw new Error("调整提案无效");
+  return {
+    id, messages, draft: boundedText(t.draft, MAX_GOAL_LENGTH),
+    ...(remarks ? { remarks } : {}),
+    ...(t.planId !== undefined ? { planId: string(t.planId) } : {}),
+    ...(t.pendingTaskId !== undefined ? { pendingTaskId: string(t.pendingTaskId) } : {}),
+    ...(brief ? { brief: { goal: boundedText(brief.goal, MAX_GOAL_LENGTH), context: boundedText(brief.context, MAX_GOAL_CONTEXT) } } : {}),
+    ...(proposal ? { proposal: {
+      id: boundedText(proposal.id, 128), planId: string(proposal.planId), taskId: boundedText(proposal.taskId, 200),
+      from: dateString(proposal.from), to: dateString(proposal.to),
+    } } : {}),
+  };
+}
+
+export function parseConversation(value: unknown): ConversationFile {
+  const file = record(value);
+  if (file.version !== CONVERSATION_VERSION) throw new Error("请选择当前版本导出的对话文件");
+  const thread = validateThread(file.thread);
+  const plan = file.plan === null ? null : validatePlan(file.plan);
+  if (thread.planId !== plan?.id) throw new Error("对话引用的目标无效");
+  const tasks = array(file.tasks).map((task) => validateTask(task, plan));
   const runs = tasks.filter((t) => t.seriesId);
   if (new Set(runs.map((t) => `${t.seriesId}:${t.occurrence}`)).size !== runs.length || new Set(tasks.map((t) => t.id)).size !== tasks.length)
     throw new Error("清单重复");
-  return { plans, tasks };
+  return { version: CONVERSATION_VERSION, thread, plan, tasks };
+}
+
+export function exportConversation(data: WorkspaceData, threadId: string): ConversationFile {
+  const thread = data.coachThreads.find((item) => item.id === threadId);
+  if (!thread) throw new Error("找不到这段对话");
+  const plan = data.plans.find((item) => item.id === thread.planId) ?? null;
+  if (thread.planId && !plan) throw new Error("找不到对话的目标");
+  return {
+    version: CONVERSATION_VERSION,
+    thread,
+    plan,
+    tasks: plan ? data.tasks.filter((task) => task.planId === plan.id) : [],
+  };
+}
+
+export function addConversation(current: WorkspaceData, value: unknown): WorkspaceData | undefined {
+  const { thread, plan, tasks } = parseConversation(value);
+  if (current.coachThreads.some((item) => item.id === thread.id) ||
+      (plan && current.plans.some((item) => item.id === plan.id))) return undefined;
+  const taskIds = new Set(current.tasks.map((task) => task.id));
+  if (tasks.some((task) => taskIds.has(task.id))) throw new Error("导入的任务与另一段对话的任务标识重复");
+  return {
+    plans: plan ? [plan, ...current.plans] : current.plans,
+    tasks: [...current.tasks, ...tasks],
+    coachThreads: [thread, ...current.coachThreads],
+  };
 }

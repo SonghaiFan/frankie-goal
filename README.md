@@ -22,9 +22,9 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Environment variables from `.env.example`: `OPENROUTER_API_KEY` (optional, server-side only) and `OPENROUTER_MODEL` (defaults to `google/gemini-3.1-pro-preview`, must support structured outputs). Open `http://localhost:3000`.
+Set the optional server-side `OPENROUTER_API_KEY` from `.env.example`. Goal decomposition and planning use `OPENROUTER_MODEL`, which defaults to `google/gemini-3.1-pro-preview` and requires structured outputs. Goal clarification, follow-up questions, and the small kickoff action use Gemini 3.1 Flash-Lite. Open `http://localhost:3000`.
 
-`.env.example` 中的环境变量：`OPENROUTER_API_KEY`（可选，仅服务端使用）与 `OPENROUTER_MODEL`（默认 `google/gemini-3.1-pro-preview`，需支持结构化输出）。启动后打开 `http://localhost:3000`。
+`OPENROUTER_API_KEY` 可在服务端配置，参考 `.env.example`。目标拆解与计划制定使用 `OPENROUTER_MODEL`，默认是支持结构化输出的 `google/gemini-3.1-pro-preview`。目标澄清、追问和最小启动动作使用 Gemini 3.1 Flash-Lite。启动后打开 `http://localhost:3000`。
 
 ## Planning a day / 安排今天
 

@@ -1,55 +1,43 @@
 "use client";
 import Link from "next/link";
-import { useEffect } from "react";
+import Image from "next/image";
+import { useEffect, useState } from "react";
+import { ChevronLeft } from "lucide-react";
 import { useStore } from "@/lib/store";
-import { usePathname } from "next/navigation";
-import { PaddleMark, useSlapCount } from "./Paddle";
-import { DataControls } from "./DataControls";
 import { streak } from "@/lib/days";
 import { localDate } from "@/lib/goal-data";
-
-const LINKS = [
-  { href: "/", label: "目标" },
-  { href: "/plan", label: "计划" },
-];
+import { useCoachRoute } from "@/lib/coach-route";
+import { AiSettingsButton } from "./AiSettingsButton";
 
 export function AppNavigation() {
-  const path = usePathname();
-  const slaps = useSlapCount();
+  const { screen, mode, hasAny } = useCoachRoute();
+  const [mounted, setMounted] = useState(false);
   const reconcileToday = useStore((s) => s.reconcileToday);
   const days = useStore((s) => streak(s.tasks, localDate(new Date())));
-  // Once a day: leftovers move to today, missed habit runs are skipped, legacy goals get chapters.
-  useEffect(() => reconcileToday(), [reconcileToday]);
+
+  useEffect(() => { reconcileToday(); setMounted(true); }, [reconcileToday]);
+  if (!mounted) return null;
+
+  const onStage = mode === "stage";
+
   return (
-    <nav aria-label="主导航" className="app-masthead sticky top-0 z-30">
+    <nav aria-label="主导航" className="app-masthead sticky top-0 z-30" data-stage={onStage ? "" : undefined}>
       <div className="app-masthead-inner app-frame">
         <div className="app-masthead-brand">
-          <Link href="/" aria-label="Frankie Goal" title="拖延？拍一下。" className="app-brand paddle-wiggle">
-            <PaddleMark size={34} />
-            <span className="app-brand-name">Frankie Goal</span>
+          {onStage && screen !== "welcome" && (
+            <Link href={hasAny ? "/?tab=goals" : "/"} className="app-back">
+              <ChevronLeft size={16} aria-hidden /> 返回
+            </Link>
+          )}
+          <Link href="/" aria-label="Frankie Goal，回到首页" className="app-brand">
+            <Image className="brand-lockup" src="/brand-logo.svg" width={2571} height={720} alt="Frankie Goal" priority />
           </Link>
-          <a href="https://github.com/SonghaiFan" className="app-byline">Made by Songhai Fan</a>
-        </div>
-        <div className="app-masthead-links">
-          {LINKS.map((l) => {
-            const active = path === l.href;
-            return (
-              <Link key={l.href} href={l.href} aria-current={active ? "page" : undefined} className="app-tab">
-                {l.label}
-              </Link>
-            );
-          })}
         </div>
         <div className="app-masthead-tools">
-          {days > 0 && (
+          <AiSettingsButton />
+          {days > 0 && !onStage && (
             <span title="连续有进展的天数" className="app-streak">连续 <b>{days}</b> 天</span>
           )}
-          {slaps > 0 && (
-            <span title="今天开工的次数" className="mr-1 text-xs font-black italic text-paddle tabular-nums">
-              啪×{slaps}
-            </span>
-          )}
-          <DataControls />
         </div>
       </div>
     </nav>

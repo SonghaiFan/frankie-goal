@@ -1,5 +1,15 @@
+import { Difficulty, TaskType } from "../types.ts";
+
+export function planningModel() {
+  return process.env.OPENROUTER_MODEL?.trim() || "google/gemini-3.1-pro-preview";
+}
+
 const text = { type: "string" };
 const boolean = { type: "boolean" };
+export const taskDifficultySchema = { type: "string", enum: Object.values(Difficulty) };
+export const taskTypeSchema = { type: "string", enum: Object.values(TaskType) };
+export const taskClassification = "Classify each task by its result: Research resolves a question with evidence, Preparation gets inputs or tools ready, Action produces or changes a deliverable, and Milestone verifies a measurable result. Set difficulty to Easy, Medium, or Hard. In rationale, give one short first-principles reason this task advances the goal or removes a specific blocker. Keep how to do it in description.";
+export const kickoffInstruction = "In kickoff, write one short sentence in the requested language naming the smallest concrete first action the user can finish in five minutes or less. Use the materials and constraints already given. Give one visible result, such as entering a single known transaction before doing the rest of the bookkeeping, or opening the relevant source and noting one useful fact. Keep this separate from the full task and its completion criteria.";
 const object = (properties: Record<string, unknown>) => ({
   type: "object",
   properties,
@@ -25,15 +35,14 @@ export const planSchema = object({
           id: text,
           title: text,
           description: text,
+          rationale: text,
+          kickoff: text,
           estimatedDuration: text,
           frequency: { type: "string", description: "Empty for a one-off checkpoint; e.g. 每周一次 for practice that repeats" },
           times: { type: "integer", description: "Total runs needed for a repeating step (e.g. 5); 0 for a one-off checkpoint" },
           isBreakable: boolean,
-          difficulty: { type: "string", enum: ["Easy", "Medium", "Hard"] },
-          type: {
-            type: "string",
-            enum: ["Research", "Action", "Milestone", "Preparation"],
-          },
+          difficulty: taskDifficultySchema,
+          type: taskTypeSchema,
         }),
       },
     }),
@@ -41,9 +50,10 @@ export const planSchema = object({
 });
 
 export class OpenRouterError extends Error {}
-interface Options {
+export interface OpenRouterOptions {
   apiKey: string;
   model: string;
+  reasoningEffort?: "minimal" | "low" | "medium" | "high";
   signal?: AbortSignal;
   fetcher?: typeof fetch;
   schema?: Record<string, unknown>;
@@ -54,7 +64,7 @@ interface Options {
 // JSON tokens, CRLF delimiters, or the [DONE] marker at any byte boundary.
 export async function* streamOpenRouter(
   prompt: string,
-  options: Options,
+  options: OpenRouterOptions,
 ): AsyncGenerator<string> {
   const response = await (options.fetcher || fetch)(
     "https://openrouter.ai/api/v1/chat/completions",
@@ -67,6 +77,7 @@ export async function* streamOpenRouter(
       },
       body: JSON.stringify({
         model: options.model,
+        ...(options.reasoningEffort && { reasoning: { effort: options.reasoningEffort } }),
         stream: true,
         messages: [{ role: "user", content: prompt }],
         provider: { require_parameters: true },
@@ -93,7 +104,7 @@ export async function* streamOpenRouter(
       throw new OpenRouterError("OpenRouter 请求过于频繁，请稍后重试。");
     if (response.status === 400 || response.status === 404)
       throw new OpenRouterError(
-        "OpenRouter 模型或请求参数不可用，请确认 OPENROUTER_MODEL 支持结构化输出。",
+        "OpenRouter 模型或请求参数不可用，请检查模型是否支持请求参数和结构化输出。",
       );
     throw new OpenRouterError("OpenRouter 服务暂时不可用，请稍后重试。");
   }
