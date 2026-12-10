@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ArrowRight, Loader2, Repeat, Sparkles, Target, Zap } from "lucide-react";
+import { ArrowDown, ArrowRight, Loader2, Repeat, Sparkles, Target, Zap } from "lucide-react";
 import {
   askGoalCoach, askLocalAgentCoach, MAX_GOAL_CONTEXT, MAX_GOAL_LENGTH,
   type CoachNavigate, type CoachPageContext, type CoachThread, type GoalBrief,
@@ -14,8 +14,14 @@ import { currentChapter, findPath, inPlan } from "@/lib/days";
 import { localDate } from "@/lib/goal-data";
 import { coachProgress } from "@/lib/plan-actions";
 import { coachSay, useCoachFeedback } from "@/lib/coach-feedback";
+import { useRouter } from "next/navigation";
 import { coachRemark } from "@/lib/coach-remark";
+import { rememberGoal } from "@/lib/coach-route";
 import { useFocusSession } from "@/lib/focus-session";
+import { coachBlocks, inlineTokens, stripMarkdown } from "@/lib/coach-markdown";
+import { getCopy } from "@/lib/i18n";
+import { resolveMutationHref, useMutationReveal } from "@/lib/mutation-hook";
+import { openAiSettings } from "./AiSettingsButton";
 
 interface Props {
   open: boolean;
@@ -25,7 +31,6 @@ interface Props {
   plan?: PlanResponse;
   taskId?: string;
   language: Language;
-  onLanguage: (language: Language) => void;
   onCreateThread: () => string;
   onGenerate: (brief: GoalBrief, threadId: string) => Promise<void>;
   onManual: (brief: GoalBrief, threadId: string) => void;
@@ -41,14 +46,30 @@ interface Props {
   notice?: ReactNode;
 }
 
-/** A transcript line cues the shared coach's speaking animation. */
-function CoachLine({ text, active }: { text: string; active: boolean }) {
+function Inline({ text }: { text: string }) {
+  return inlineTokens(text).map((token, i) =>
+    token.kind === "strong" ? <strong key={i} className="font-bold">{token.text}</strong>
+      : token.kind === "code" ? <code key={i} className="rounded bg-ink/5 px-1 py-0.5 text-[0.9em]">{token.text}</code>
+      : <Fragment key={i}>{token.text}</Fragment>);
+}
+
+function CoachMarkdown({ text }: { text: string }) {
+  return coachBlocks(text).map((block, i) => block.kind === "p"
+    ? <span key={i} className="coach-md-p">{block.lines.map((line, j) => <Fragment key={j}>{j > 0 && "\n"}<Inline text={line} /></Fragment>)}</span>
+    : (() => {
+        const List = block.kind;
+        return <List key={i} className="coach-md-list">{block.items.map((item, j) => <li key={j}><Inline text={item} /></li>)}</List>;
+      })());
+}
+
+/** A transcript line cues the shared coach's speaking animation when freshly arrived (`animate`). */
+function CoachLine({ text, animate, coachPrefix }: { text: string; animate: boolean; coachPrefix: string }) {
   const letters = useMemo(() => Array.from(text), [text]);
-  const [count, setCount] = useState(1);
+  const [count, setCount] = useState(() => (animate ? 1 : letters.length));
   const line = useRef<HTMLDivElement>(null);
-  const speaking = active && count < letters.length;
+  const speaking = animate && count < letters.length;
   useEffect(() => {
-    if (!active || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (!animate || matchMedia("(prefers-reduced-motion: reduce)").matches) {
       setCount(letters.length);
       return;
     }
@@ -64,25 +85,26 @@ function CoachLine({ text, active }: { text: string; active: boolean }) {
     }
     frame = requestAnimationFrame(reveal);
     return () => cancelAnimationFrame(frame);
-  }, [active, speaking, letters.length]);
+  }, [animate, speaking, letters.length]);
   useEffect(() => {
     const log = line.current?.closest('[role="log"]');
-    if (active && log && log.scrollHeight - log.clientHeight - log.scrollTop < 60) log.scrollTop = log.scrollHeight;
-  }, [active, count]);
+    if (animate && log && log.scrollHeight - log.clientHeight - log.scrollTop < 80) log.scrollTop = log.scrollHeight;
+  }, [animate, count]);
+  const visible = animate ? letters.slice(0, count).join("") : text;
   return (
     <div ref={line} className="coach-line" data-speaking={speaking ? "" : undefined}>
-      <p className="coach-speech"><span className="sr-only">教练：{text}</span><span aria-hidden="true">{active ? letters.slice(0, count).join("") : text}</span></p>
+      <div className="coach-speech">
+        <span className="sr-only">{coachPrefix}{stripMarkdown(text)}</span>
+        <div aria-hidden="true" className="coach-md"><CoachMarkdown text={visible} /></div>
+      </div>
     </div>
   );
 }
 
-const EXAMPLES = [
-  "例如：3 个月学会弹一首吉他曲",
-  "例如：每天阅读 30 分钟，读完 5 本书",
-  "例如：两周完成个人作品集网站",
-];
-
-export function GoalIntake({ open, generating, streamingPlan, thread, plan, taskId, language, onLanguage, onCreateThread, onGenerate, onManual, onStartPlan, page, onNavigate, compact = false, onExpand, opening, notice }: Props) {
+export function GoalIntake({ open, generating, streamingPlan, thread, plan, taskId, language, onCreateThread, onGenerate, onManual, onStartPlan, page, onNavigate, compact = false, onExpand, opening, notice }: Props) {
+  const router = useRouter();
+  const copy = getCopy(language);
+  const c = copy.intake;
   const [editingId, setEditingId] = useState<string>();
   const [error, setError] = useState<{ id: string; text: string }>();
   const [resetPlanId, setResetPlanId] = useState<string | null>(null);
@@ -94,8 +116,31 @@ export function GoalIntake({ open, generating, streamingPlan, thread, plan, task
   const proposal = thread?.proposal?.planId === plan?.id ? thread?.proposal : undefined;
   const proposedTask = useStore((state) => state.tasks.find((item) => item.id === proposal?.taskId && item.planId === proposal.planId));
   const transcript = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const isComposingRef = useRef(false);
+  const lastCompositionEndRef = useRef(0);
+  const draftTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastThreadIdRef = useRef<string | undefined>(thread?.id);
   const messages = thread?.messages ?? [];
-  const draft = thread?.draft ?? "";
+  const remarksCount = thread?.remarks?.length ?? 0;
+  const [inputValue, setInputValue] = useState(thread?.draft ?? "");
+  const [scrolledUp, setScrolledUp] = useState(false);
+  const inputValueRef = useRef(inputValue);
+  inputValueRef.current = inputValue;
+  // Track message count seen when entering/switching threads so opening full-screen chat
+  // shows history immediately instead of re-typing an already-read last coach message.
+  const seenMsgCountRef = useRef<{ threadId?: string; count: number }>({ threadId: thread?.id, count: messages.length });
+  if (seenMsgCountRef.current.threadId !== thread?.id) {
+    seenMsgCountRef.current = { threadId: thread?.id, count: messages.length };
+  }
+  const animateLatestCoach =
+    open &&
+    !compact &&
+    messages.length > seenMsgCountRef.current.count &&
+    messages.at(-1)?.role === "coach";
+  useEffect(() => {
+    seenMsgCountRef.current = { threadId: thread?.id, count: messages.length };
+  }, [thread?.id, messages.length, compact]);
   const brief = plan ? undefined : thread?.brief;
   const editing = Boolean(brief && editingId === thread?.id);
   const needsReply = messages.at(-1)?.role === "user";
@@ -104,40 +149,131 @@ export function GoalIntake({ open, generating, streamingPlan, thread, plan, task
     ? streamingPlan.phases.reduce((sum, phase) => sum + 1 + phase.steps.length, 0)
     : 0;
 
+  // Flush any unsaved draft before switching to a different thread; never overwrite while typing in the same thread.
   useEffect(() => {
-    if (!open || plan || messages.length || draft.trim()) return;
-    const id = window.setInterval(() => setExampleIndex((i) => (i + 1) % EXAMPLES.length), 3600);
+    if (lastThreadIdRef.current !== thread?.id) {
+      const prevId = lastThreadIdRef.current;
+      if (draftTimerRef.current) {
+        clearTimeout(draftTimerRef.current);
+        draftTimerRef.current = null;
+        if (prevId && !isComposingRef.current) {
+          const prevThread = useStore.getState().coachThreads.find((item) => item.id === prevId);
+          if (prevThread && prevThread.draft !== inputValueRef.current) {
+            useStore.getState().saveCoachThread({ ...prevThread, draft: inputValueRef.current });
+          }
+        }
+      }
+      lastThreadIdRef.current = thread?.id;
+      const next = thread?.draft ?? "";
+      inputValueRef.current = next;
+      setInputValue(next);
+    }
+  }, [thread?.id, thread?.draft]);
+
+  useEffect(() => {
+    return () => {
+      if (draftTimerRef.current) clearTimeout(draftTimerRef.current);
+    };
+  }, []);
+
+  // Reliable cross-browser (WebKit + Chromium) auto-resize for multi-line input.
+  useLayoutEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    const maxHeight = Math.min(128, Math.round(window.innerHeight * 0.22));
+    el.style.height = `${Math.min(el.scrollHeight, maxHeight)}px`;
+    el.style.overflowY = el.scrollHeight > maxHeight ? "auto" : "hidden";
+  }, [inputValue, open, compact]);
+
+  useEffect(() => {
+    if (!open || plan || messages.length || inputValue.trim()) return;
+    const id = window.setInterval(() => setExampleIndex((i) => (i + 1) % c.examples.length), 3600);
     return () => window.clearInterval(id);
-  }, [open, plan, messages.length, draft]);
+  }, [open, plan, messages.length, inputValue, c.examples.length]);
   /** Past remarks that follow the first `after` messages; one still being said shows as the live line instead. */
   const remarks = (after: number) => (thread?.remarks ?? [])
     .filter((remark) => Math.min(remark.after, messages.length) === after && !saying.some((item) => item.remarkId === remark.id))
-    .map((remark) => <CoachLine key={remark.id} active={false} text={remark.text} />);
+    .map((remark) => <CoachLine key={remark.id} animate={false} text={remark.text} coachPrefix={copy.common.coachPrefix} />);
 
-  useLayoutEffect(() => {
+  const scrollToLatest = (behavior: ScrollBehavior = "auto") => {
     const log = transcript.current;
-    if (open && log) log.scrollTop = log.scrollHeight;
-  }, [open, messages.length, thread?.id, pending, editing, proposal?.id, streamCount]);
+    if (!log) return;
+    if (behavior === "smooth") log.scrollTo({ top: log.scrollHeight, behavior: "smooth" });
+    else log.scrollTop = log.scrollHeight;
+    setScrolledUp(false);
+  };
 
-  function changeDraft(text: string) {
-    const id = thread?.id ?? onCreateThread();
+  // Always jump to the latest message whenever opening full-screen chat (including float -> stage),
+  // switching threads, or when new messages / remarks / notices arrive.
+  useLayoutEffect(() => {
+    if (!open || compact) {
+      setScrolledUp(false);
+      return;
+    }
+    scrollToLatest("auto");
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => {
+      scrollToLatest("auto");
+      raf2 = requestAnimationFrame(() => scrollToLatest("auto"));
+    });
+    return () => {
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
+    };
+  }, [open, compact, messages.length, remarksCount, thread?.id, pending, editing, proposal?.id, streamCount, saying.length]);
+
+  function persistDraft(text: string) {
+    const id = thread?.id ?? (text ? onCreateThread() : undefined);
+    if (!id) return;
+    lastThreadIdRef.current = id;
     const current = useStore.getState().coachThreads.find((item) => item.id === id);
     useStore.getState().saveCoachThread({ id, planId: plan?.id, messages: [], ...current, draft: text });
   }
 
-  async function ask(retry = false) {
-    if (!thread) return;
-    const state = useStore.getState();
-    const current = state.coachThreads.find((item) => item.id === thread.id);
-    if (!current || state.coachPending[thread.id]) return;
-    const last = current.messages.at(-1);
-    if (retry ? last?.role !== "user" : last?.role === "user" || !current.draft.trim()) return;
+  function scheduleDraftSave(text: string) {
+    if (draftTimerRef.current) clearTimeout(draftTimerRef.current);
+    draftTimerRef.current = setTimeout(() => {
+      draftTimerRef.current = null;
+      if (!isComposingRef.current) persistDraft(text);
+    }, 400);
+  }
 
-    const text = retry ? last!.text : current.draft.trim();
+  function handleInputChange(text: string) {
+    inputValueRef.current = text;
+    setInputValue(text);
+    // Never write into Zustand mid-IME composition — avoids re-render/cursor jumps during Pinyin input.
+    if (!isComposingRef.current) {
+      scheduleDraftSave(text);
+    }
+  }
+
+  async function ask(retry = false) {
+    if (draftTimerRef.current) {
+      clearTimeout(draftTimerRef.current);
+      draftTimerRef.current = null;
+    }
+    const liveText = inputValueRef.current.trim();
+    const state = useStore.getState();
+    const threadId = thread?.id ?? (!retry && liveText ? onCreateThread() : undefined);
+    if (!threadId) return;
+    lastThreadIdRef.current = threadId;
+
+    const existing = state.coachThreads.find((item) => item.id === threadId);
+    const current = existing ?? { id: threadId, planId: plan?.id, messages: [], draft: "" };
+    if (state.coachPending[threadId]) return;
+    const last = current.messages.at(-1);
+    if (retry ? last?.role !== "user" : last?.role === "user" || !liveText) return;
+
+    const text = retry ? last!.text : liveText;
     const sent = retry ? current : {
       ...current, draft: "", pendingTaskId: task?.id, proposal: undefined,
       messages: [...current.messages, { role: "user" as const, text }],
     };
+    if (!retry) {
+      inputValueRef.current = "";
+      setInputValue("");
+    }
     const origin = window.location.href;
     const token = crypto.randomUUID();
     useStore.setState({ coachPending: { ...state.coachPending, [sent.id]: token } });
@@ -159,10 +295,17 @@ export function GoalIntake({ open, generating, streamingPlan, thread, plan, task
 
       if (aiSettings && isLocalBackend(aiSettings.backend)) {
         const provider = aiSettings.backend;
+        const beforePlanIds = new Set(useStore.getState().plans.map((p) => p.id));
         const contextParts: string[] = [];
-        if (page) contextParts.push(`当前页面=${page.screen}，今日待办剩余=${page.todayLeft}`);
-        if (goal) contextParts.push(`正在查看目标「${goal.goal}」(${goal.id})，当前章「${chapter?.title ?? ""}」`);
-        if (target) contextParts.push(`聚焦任务「${target.title || step?.title || ""}」(${target.id})`);
+        if (language === "en") {
+          if (page) contextParts.push(`page=${page.screen}, todayLeft=${page.todayLeft}`);
+          if (goal) contextParts.push(`viewing goal "${goal.goal}" (${goal.id}), chapter "${chapter?.title ?? ""}"`);
+          if (target) contextParts.push(`focused task "${target.title || step?.title || ""}" (${target.id})`);
+        } else {
+          if (page) contextParts.push(`当前页面=${page.screen}，今日待办剩余=${page.todayLeft}`);
+          if (goal) contextParts.push(`正在查看目标「${goal.goal}」(${goal.id})，当前章「${chapter?.title ?? ""}」`);
+          if (target) contextParts.push(`聚焦任务「${target.title || step?.title || ""}」(${target.id})`);
+        }
         const localReply = await askLocalAgentCoach({
           provider,
           prompt: text,
@@ -172,17 +315,70 @@ export function GoalIntake({ open, generating, streamingPlan, thread, plan, task
           language,
           contextHint: contextParts.join("；"),
         });
+
+        // Pull fresh server plans/tasks immediately if MCP updated the workspace so the linked plan is in store.
+        if (localReply.workspaceUpdated) {
+          try {
+            const wsRes = await fetch("/api/workspace", { cache: "no-store" });
+            if (wsRes.ok) {
+              const wsJson = (await wsRes.json()) as {
+                exists?: boolean;
+                updatedAt?: number;
+                data?: { plans: PlanResponse[]; tasks: ReturnType<typeof useStore.getState>["tasks"] };
+              };
+              if (wsJson.exists && wsJson.data) {
+                useStore.setState({
+                  plans: wsJson.data.plans,
+                  tasks: wsJson.data.tasks,
+                  ...(typeof wsJson.updatedAt === "number" ? { lastSavedAt: new Date(wsJson.updatedAt) } : {}),
+                });
+              }
+            }
+          } catch {
+            // Fall back to SSE sync.
+          }
+        }
+
         const saved = latest();
         if (!saved) return;
+        const latestStore = useStore.getState();
+        const createdPlanId =
+          localReply.createdPlanIds?.find((id) => latestStore.plans.some((p) => p.id === id)) ??
+          latestStore.plans.find((p) => !beforePlanIds.has(p.id))?.id;
+        const linkedPlanId = saved.planId ?? createdPlanId;
         const nextSessions = localReply.sessionId
           ? { ...(saved.agentSessions ?? {}), [provider]: localReply.sessionId }
           : saved.agentSessions;
-        state.saveCoachThread({
+        latestStore.saveCoachThread({
           ...saved,
+          ...(linkedPlanId ? { planId: linkedPlanId, brief: undefined } : {}),
           messages: [...saved.messages, { role: "coach", text: localReply.reply }],
           pendingTaskId: undefined,
           agentSessions: nextSessions,
         });
+        const stillOnThread =
+          window.location.href === origin ||
+          new URLSearchParams(window.location.search).get("chat") === sent.id;
+
+        // Post-create/update hook: drop back to half-length mode, switch to the affected page,
+        // and unfold the newly created/updated chapter or step.
+        if (localReply.lastEffect && stillOnThread) {
+          const effect = localReply.lastEffect;
+          if (useMutationReveal.getState().trigger(effect)) {
+            if (effect.planId) {
+              rememberGoal(effect.planId);
+              useStore.setState({ chatFocus: { kind: "plan", id: effect.planId } });
+            }
+            const href = resolveMutationHref(effect, localDate(new Date()));
+            if (href) {
+              router.push(href);
+              return;
+            }
+          }
+        }
+        if (!saved.planId && linkedPlanId && stillOnThread) {
+          onNavigate?.({ target: "goal", goalId: linkedPlanId });
+        }
         return;
       }
 
@@ -196,12 +392,10 @@ export function GoalIntake({ open, generating, streamingPlan, thread, plan, task
         ...(page ? { page } : {}),
         ...(target ? { task: { title: (target.title || step?.title || "").slice(0, 500),
           description: (target.description || step?.description || "").slice(0, 2000) } } : {}),
-      }, aiSettings ? { model: aiSettings.model || undefined, effort: aiSettings.effort } : undefined);
+      }, aiSettings ? { model: aiSettings.model || undefined, effort: aiSettings.effort, apiKey: aiSettings.apiKey } : undefined);
       const saved = latest();
       if (!saved) return;
-      const replyText = reply.kind === "review"
-        ? (language === "en" ? "I’ve locked in your goal. Confirm it below—no stalling." : "目标我替你定好了。没问题就点下面确认，别磨蹭。")
-        : reply.text;
+      const replyText = reply.kind === "review" ? c.briefLockedMsg : reply.text;
       state.saveCoachThread({
         ...saved,
         messages: [...saved.messages, { role: "coach", text: replyText }],
@@ -219,7 +413,7 @@ export function GoalIntake({ open, generating, streamingPlan, thread, plan, task
       if (latest()) setError({
         id: sent.id,
         text: cause instanceof Error && !["TimeoutError", "TypeError"].includes(cause.name)
-          ? cause.message : "刚才没回上来。你的消息已保存，可以重试。",
+          ? cause.message : c.fallbackReplyError,
       });
     } finally {
       useStore.setState((state) => {
@@ -240,13 +434,30 @@ export function GoalIntake({ open, generating, streamingPlan, thread, plan, task
     const state = useStore.getState();
     const receipt = state.applyCoachProposal(thread.id, proposal.id);
     if (!receipt) {
-      coachSay("这个调整已不适用。请让教练根据当前计划重新提议。");
+      coachSay(c.proposalStale);
       return;
     }
-    coachRemark(receipt.after.planId, `任务已改到 ${receipt.after.date}。`, {
-      action: { label: "撤销", run: () => {
+    const effect = {
+      id: crypto.randomUUID(),
+      at: Date.now(),
+      op: "update" as const,
+      entity: "task" as const,
+      planId: receipt.after.planId,
+      stepId: receipt.after.stepId,
+      taskId: receipt.after.id,
+      date: receipt.after.date,
+    };
+    if (useMutationReveal.getState().trigger(effect)) {
+      rememberGoal(receipt.after.planId);
+      useStore.setState({ chatFocus: { kind: "plan", id: receipt.after.planId } });
+      const href = resolveMutationHref(effect, localDate(new Date()));
+      if (href) router.push(href);
+    }
+    coachRemark(receipt.after.planId, c.proposalMoved(receipt.after.date), {
+      action: { label: copy.common.undo, run: () => {
         const restored = useStore.getState().undoReschedule(receipt);
-        coachRemark(receipt.after.planId, restored ? `已恢复到 ${receipt.before.date}。` : "任务已变化，无法撤销这次调整。");
+        const currentCopy = getCopy(useStore.getState().language).intake;
+        coachRemark(receipt.after.planId, restored ? currentCopy.proposalRestored(receipt.before.date) : currentCopy.proposalUndoFailed);
       } },
     });
   }
@@ -256,52 +467,90 @@ export function GoalIntake({ open, generating, streamingPlan, thread, plan, task
     void ask();
   }
 
-  const latestCoachLine = [...messages].reverse().find((m) => m.role === "coach")?.text
-    ?? thread?.remarks?.at(-1)?.text;
-  const hasDialogue = Boolean(messages.length || thread?.remarks?.length || proposal || resetPlanId || brief);
+  const lastRemark = thread?.remarks?.at(-1);
+  const lastCoachMsg = [...messages].reverse().find((m) => m.role === "coach")?.text;
+  const latestCoachLine =
+    lastRemark && lastRemark.after >= messages.length
+      ? lastRemark.text
+      : lastCoachMsg ?? lastRemark?.text;
+  const hasDialogue = Boolean(messages.length || thread?.remarks?.length || proposal || resetPlanId || brief || error?.id === thread?.id);
   const showOpening = !hasDialogue && !(compact && !plan);
 
   return (
     <div className="goal-dialogue" data-compact={compact ? "" : undefined}>
       {compact ? (
-        hasDialogue ? (
-          <div className="coach-log coach-log-compact" role="log" aria-label="和教练的对话" aria-live="polite">
-            {pending ? (
+        hasDialogue || pending || generating ? (
+          <div className="coach-log coach-log-compact" role="log" aria-label={c.logAria} aria-live="polite">
+            {pending || generating ? (
               <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
-                <Loader2 size={13} className="animate-spin" /> {generating ? "正在拆解目标…" : "教练正在回复…"}
+                <Loader2 size={13} className="animate-spin" /> {generating ? c.generating : c.replying}
               </p>
+            ) : error && error.id === thread?.id ? (
+              <div role="alert" className="flex items-center justify-between gap-2 text-xs text-paddle">
+                <span className="truncate">{error.text}</span>
+                <span className="flex shrink-0 items-center gap-2">
+                  {/OPENROUTER|CLI|登录|sign in|login|安装|install|agent|API Key/i.test(error.text) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (/OPENROUTER|API Key/i.test(error.text)) {
+                          openAiSettings("openrouter");
+                          return;
+                        }
+                        const backend = useStore.getState().aiSettings?.backend;
+                        openAiSettings(backend && isLocalBackend(backend) ? backend : "claude");
+                      }}
+                      className="font-bold underline"
+                    >
+                      {copy.ai.setupBtn}
+                    </button>
+                  )}
+                  <button type="button" onClick={() => void ask(true)} className="font-bold underline">{copy.common.retry}</button>
+                </span>
+              </div>
             ) : latestCoachLine ? (
-              <button type="button" onClick={onExpand} className="coach-compact-line" title="点开查看完整对话">
-                <span className="sr-only">教练：</span>{latestCoachLine}
+              <button type="button" onClick={onExpand} className="coach-compact-line" title={c.expandTitle}>
+                <span className="sr-only">{copy.common.coachPrefix}</span>
+                <span className="coach-compact-text">{stripMarkdown(latestCoachLine)}</span>
               </button>
             ) : null}
           </div>
         ) : null
       ) : (
-      <div ref={transcript} role="log" aria-label="和教练的对话" aria-live="polite"
-        className="coach-log">
-        {showOpening && <CoachLine active={open} text={opening ? opening : task
-          ? "卡在这项了？少找借口，说哪里卡住了，我带你跨过去。"
-          : plan ? "汇报一下进度？还是想让我帮你调一下节奏？" : "说吧，这次想拿下什么目标？"} />}
+      <div
+        ref={transcript}
+        role="log"
+        aria-label={c.logAria}
+        aria-live="polite"
+        className="coach-log"
+        onScroll={(event) => {
+          const el = event.currentTarget;
+          const distFromBottom = el.scrollHeight - el.clientHeight - el.scrollTop;
+          setScrolledUp(distFromBottom > 120);
+        }}
+      >
+        {showOpening && <CoachLine animate={open && !compact && messages.length === 0} coachPrefix={copy.common.coachPrefix} text={opening ? opening : task
+          ? copy.coach.openingStuck
+          : plan ? copy.coach.openingGoal : copy.coach.openingDefault} />}
         {messages.map((message, index) => (
           <Fragment key={`${thread?.id}:${index}`}>
             {remarks(index)}
             {message.role === "coach"
-              ? <CoachLine active={open && index === messages.length - 1} text={message.text} />
-              : <p className="user-speech"><span className="sr-only">你：</span>{message.text}</p>}
+              ? <CoachLine animate={animateLatestCoach && index === messages.length - 1} text={message.text} coachPrefix={copy.common.coachPrefix} />
+              : <p className="user-speech"><span className="sr-only">{copy.common.userPrefix}</span>{message.text}</p>}
           </Fragment>
         ))}
         {remarks(messages.length)}
         {pending && !(generating && streamingPlan) && (
           <p role="status" className="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2 size={14} className="animate-spin" /> {generating ? "正在拆解目标…" : "教练正在回复…"}
+            <Loader2 size={14} className="animate-spin" /> {generating ? c.generating : c.replying}
           </p>
         )}
         {generating && streamingPlan && (
-          <div className="coach-review coach-stream-plan space-y-2.5" aria-label="实时拆解预览" aria-live="polite">
+          <div className="coach-review coach-stream-plan space-y-2.5" aria-label={c.streamingAria} aria-live="polite">
             <div className="flex items-center gap-2 text-xs font-semibold text-paddle">
               <Loader2 size={13} className="animate-spin shrink-0" aria-hidden />
-              <span>正在拆解路线…</span>
+              <span>{c.streamingLabel}</span>
             </div>
             {streamingPlan.goal && <p className="text-sm font-bold text-ink">{streamingPlan.goal}</p>}
             {streamingPlan.summary && <p className="text-xs leading-relaxed text-muted-foreground">{streamingPlan.summary}</p>}
@@ -338,28 +587,45 @@ export function GoalIntake({ open, generating, streamingPlan, thread, plan, task
         )}
         {needsReply && !pending && (
           <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
-            <p role="status">{error?.id === thread?.id ? error?.text : "这条消息还没有收到回复。"}</p>
-            <Button type="button" size="sm" variant="ghost" onClick={() => void ask(true)}>重试回复</Button>
+            <p role="status">{error?.id === thread?.id ? error?.text : c.noReplyYet}</p>
+            <Button type="button" size="sm" variant="ghost" onClick={() => void ask(true)}>{c.retryReply}</Button>
+            {error && error.id === thread?.id && /OPENROUTER|CLI|登录|sign in|login|安装|install|agent|API Key/i.test(error.text) && (
+              <Button
+                type="button"
+                size="sm"
+                variant="paddle"
+                onClick={() => {
+                  if (/OPENROUTER|API Key/i.test(error.text)) {
+                    openAiSettings("openrouter");
+                    return;
+                  }
+                  const backend = useStore.getState().aiSettings?.backend;
+                  openAiSettings(backend && isLocalBackend(backend) ? backend : "claude");
+                }}
+              >
+                {/OPENROUTER|API Key/i.test(error.text) ? copy.ai.openKeyCta : copy.ai.openSetupCta}
+              </Button>
+            )}
           </div>
         )}
         {proposal && proposedTask && thread && (
-          <div className="coach-review space-y-2" aria-label="计划调整提案">
+          <div className="coach-review space-y-2" aria-label={c.proposalAria}>
             <p className="break-words text-sm font-semibold">
-              {proposedTask.title || (plan && findPath(plan, proposedTask.stepId)?.path.at(-1)?.title) || "任务改期"}
+              {proposedTask.title || (plan && findPath(plan, proposedTask.stepId)?.path.at(-1)?.title) || c.proposalFallbackTitle}
             </p>
-            <p className="text-sm">从 {proposal.from} 改到 {proposal.to}</p>
+            <p className="text-sm">{c.proposalMove(proposal.from, proposal.to)}</p>
             <div className="flex flex-wrap gap-2">
-              <Button type="button" variant="paddle" size="sm" disabled={pending} onClick={applyProposal}>确认改期</Button>
+              <Button type="button" variant="paddle" size="sm" disabled={pending} onClick={applyProposal}>{c.proposalConfirm}</Button>
               <Button type="button" variant="ghost" size="sm" onClick={() => useStore.getState().dismissCoachProposal(thread.id, proposal.id)}>
-                忽略提案
+                {c.proposalDismiss}
               </Button>
             </div>
           </div>
         )}
         {plan && resetPlanId === plan.id && (
-          <div className="coach-review space-y-2" aria-label="重置目标提案">
-            <p className="text-sm font-semibold">重置「{plan.goal}」的所有章节进度和任务？</p>
-            <p className="text-xs text-muted-foreground">会回到第一章重新开始，原目标拆解和对话记录保留。</p>
+          <div className="coach-review space-y-2" aria-label={c.resetAria}>
+            <p className="text-sm font-semibold">{c.resetQuestion(plan.goal)}</p>
+            <p className="text-xs text-muted-foreground">{c.resetNote}</p>
             <div className="flex flex-wrap gap-2">
               <Button
                 type="button"
@@ -368,13 +634,26 @@ export function GoalIntake({ open, generating, streamingPlan, thread, plan, task
                 onClick={() => {
                   useStore.getState().resetPlan(plan.id);
                   setResetPlanId(null);
-                  coachRemark(plan.id, "已重置进度和任务，第一章已重新打开。");
+                  const effect = {
+                    id: crypto.randomUUID(),
+                    at: Date.now(),
+                    op: "update" as const,
+                    entity: "plan" as const,
+                    planId: plan.id,
+                    phaseId: plan.phases[0]?.id,
+                  };
+                  if (useMutationReveal.getState().trigger(effect)) {
+                    rememberGoal(plan.id);
+                    const href = resolveMutationHref(effect, localDate(new Date()));
+                    if (href) router.push(href);
+                  }
+                  coachRemark(plan.id, c.resetDone);
                 }}
               >
-                确认重置
+                {c.resetConfirm}
               </Button>
               <Button type="button" variant="ghost" size="sm" onClick={() => setResetPlanId(null)}>
-                取消
+                {copy.common.cancel}
               </Button>
             </div>
           </div>
@@ -384,16 +663,16 @@ export function GoalIntake({ open, generating, streamingPlan, thread, plan, task
             {editing ? (
               <>
                 <label className="block text-sm font-semibold">
-                  目标
+                  {c.briefGoalLabel}
                   <textarea rows={2} maxLength={MAX_GOAL_LENGTH} value={brief.goal} onChange={(e) => updateBrief({ ...brief, goal: e.target.value })}
                     className="mt-2 block w-full rounded-lg border border-ink/20 bg-transparent p-2 text-base" />
                 </label>
                 <label className="block text-sm font-semibold">
-                  目标背景
+                  {c.briefContextLabel}
                   <textarea rows={3} maxLength={MAX_GOAL_CONTEXT} value={brief.context} onChange={(e) => updateBrief({ ...brief, context: e.target.value })}
                     className="mt-2 block w-full rounded-lg border border-ink/20 bg-transparent p-2 text-base" />
                 </label>
-                <Button variant="paddle" disabled={!brief.goal.trim()} onClick={() => setEditingId(undefined)}>保存修改</Button>
+                <Button variant="paddle" disabled={!brief.goal.trim()} onClick={() => setEditingId(undefined)}>{c.briefSave}</Button>
               </>
             ) : (
               <>
@@ -402,8 +681,8 @@ export function GoalIntake({ open, generating, streamingPlan, thread, plan, task
                 <div className="flex flex-wrap items-center gap-2">
                   <Button variant="paddle" disabled={!brief.goal.trim() || pending} onClick={() => {
                     void onGenerate({ goal: brief.goal.trim(), context: brief.context.trim() }, thread.id);
-                  }}><Sparkles /> 生成目标计划</Button>
-                  <Button variant="ghost" onClick={() => setEditingId(thread.id)}>修改目标</Button>
+                  }}><Sparkles /> {c.briefGenerate}</Button>
+                  <Button variant="ghost" onClick={() => setEditingId(thread.id)}>{c.briefEdit}</Button>
                 </div>
               </>
             )}
@@ -412,7 +691,7 @@ export function GoalIntake({ open, generating, streamingPlan, thread, plan, task
         {plan && !planScheduled && planHasSteps && !pending && !proposal && resetPlanId !== plan.id && onStartPlan && (
           <div className="coach-start-bar">
             <button type="button" className="coach-start-btn" onClick={() => onStartPlan(plan.id)}>
-              <span>满意了，开始执行</span>
+              <span>{c.startPlanBtn}</span>
               <ArrowRight size={14} aria-hidden />
             </button>
           </div>
@@ -421,35 +700,78 @@ export function GoalIntake({ open, generating, streamingPlan, thread, plan, task
       </div>
       )}
       <form onSubmit={submit} className="coach-form">
-        <div className="coach-composer flex items-center gap-2">
-          <Target className="composer-target shrink-0 text-paddle" size={18} aria-hidden />
+        {!compact && scrolledUp && (
+          <button
+            type="button"
+            className="coach-scroll-latest"
+            onClick={() => scrollToLatest("smooth")}
+            aria-label={c.scrollLatestAria}
+          >
+            <ArrowDown size={13} aria-hidden />
+            <span>{c.scrollLatestLabel}</span>
+          </button>
+        )}
+        <div className="coach-composer flex items-end gap-2">
+          <Target className="composer-target mb-2.5 shrink-0 text-paddle" size={18} aria-hidden />
           <textarea
+            ref={textareaRef}
             id="goal-coach-input"
             rows={1}
             maxLength={MAX_GOAL_LENGTH}
-            aria-label={plan || messages.length ? "回复教练" : "你想实现的目标"}
-            placeholder={plan ? "汇报进度，或让我帮你调计划…" : messages.length ? "乖乖回答…" : EXAMPLES[exampleIndex]}
-            value={draft}
-            onChange={(event) => changeDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-                event.preventDefault();
-                event.currentTarget.form?.requestSubmit();
+            aria-label={plan || messages.length ? c.inputAriaReply : c.inputAriaGoal}
+            placeholder={plan ? c.placeholderGoal : messages.length ? c.placeholderReply : c.examples[exampleIndex % c.examples.length]}
+            value={inputValue}
+            onCompositionStart={() => {
+              isComposingRef.current = true;
+            }}
+            onCompositionEnd={(event) => {
+              isComposingRef.current = false;
+              lastCompositionEndRef.current = performance.now();
+              const committed = event.currentTarget.value;
+              inputValueRef.current = committed;
+              setInputValue(committed);
+              scheduleDraftSave(committed);
+            }}
+            onChange={(event) => handleInputChange(event.target.value)}
+            onBlur={() => {
+              if (!isComposingRef.current && inputValueRef.current !== (thread?.draft ?? "")) {
+                persistDraft(inputValueRef.current);
               }
             }}
-            className="min-w-0 flex-1 resize-none bg-transparent py-2 text-base outline-none"
+            onKeyDown={(event) => {
+              if (event.key !== "Enter") return;
+              // Guard against macOS WebKit/Safari IME Enter (keyCode 229 & compositionend firing before keydown).
+              if (
+                isComposingRef.current ||
+                event.nativeEvent.isComposing ||
+                event.keyCode === 229 ||
+                performance.now() - lastCompositionEndRef.current < 80
+              ) {
+                return;
+              }
+              // Shift+Enter or Option/Alt+Enter inserts a newline cleanly.
+              if (event.shiftKey || event.altKey) return;
+              event.preventDefault();
+              if (!pending && !needsReply && inputValueRef.current.trim()) {
+                void ask();
+              }
+            }}
+            className="min-w-0 flex-1 resize-none bg-transparent py-2 text-base leading-snug outline-none"
           />
-          <button type="submit" aria-label="发送给教练" className="coach-send"
-            disabled={pending || needsReply || !draft.trim()}><ArrowRight size={20} /></button>
+          <button type="submit" aria-label={c.sendAria} className="coach-send mb-0.5"
+            disabled={pending || needsReply || !inputValue.trim()}><ArrowRight size={20} /></button>
         </div>
-        {draft.trim() && !messages.length && !plan && thread && (
-          <div className="mt-1 flex flex-wrap items-center gap-1">
+        {inputValue.trim() && !messages.length && !plan && (
+          <div className="mt-1 flex justify-end">
             <Button type="button" variant="ghost" size="sm"
-              onClick={() => onManual({ goal: draft.trim(), context: "" }, thread.id)}>手动创建</Button>
-            <Button type="button" variant="ghost" size="sm" aria-label={`拆解语言：${language === "zh" ? "中文" : "English"}`}
-              onClick={() => onLanguage(language === "zh" ? "en" : "zh")} className="ml-auto">
-              {language === "zh" ? "中文" : "English"}
-            </Button>
+              onClick={() => {
+                const goalText = inputValueRef.current.trim();
+                if (!goalText) return;
+                const id = thread?.id ?? onCreateThread();
+                inputValueRef.current = "";
+                setInputValue("");
+                onManual({ goal: goalText, context: "" }, id);
+              }}>{c.manualCreate}</Button>
           </div>
         )}
       </form>

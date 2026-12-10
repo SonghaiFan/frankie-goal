@@ -7,7 +7,10 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test tests/*.test.ts"
+    "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "desktop:dev": "tauri dev",
+    "desktop:build": "tauri build",
+    "icons:sync": "python3 scripts/sync-brand-assets.py"
   },
   "dependencies": {
     "@radix-ui/react-slot": "^1.1.1",
@@ -23,6 +26,7 @@
     "zustand": "^5.0.2"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0",
     "@types/node": "^20",
     "@types/react": "^18.2.0",
     "@types/react-dom": "^18.2.0",

@@ -6,7 +6,7 @@
  * a day's list is simply the next leaves of the current chapter, in order, up to the day's budget, plus the
  * repeat runs due that day. Only the AI splits; order, budget, carry-over and repeats are decided here.
  */
-import { Difficulty, TaskType, type Pace, type PlanPhase, type PlanResponse, type PlanStep } from "../features/goals/types.ts";
+import { Difficulty, TaskType, type Language, type Pace, type PlanPhase, type PlanResponse, type PlanStep } from "../features/goals/types.ts";
 import type { ScheduledTask } from "./goal-data";
 import { addDays, daysBetween, effortMinutes, habitProgress, minutesFromText, parseFrequency, ruleDates, seriesKey, stepKind, targetCount, weekday } from "./scheduler.ts";
 import { defaultPace } from "./defaults.ts";
@@ -23,10 +23,10 @@ export const MAX_DEPTH = 4;
 export const nextOrder = (tasks: ScheduledTask[], planId: string, date: string) =>
   tasks.reduce((n, t) => (t.date === date && t.planId === planId ? Math.max(n, (t.order ?? 0) + 1) : n), 0);
 
-export const taskTitle = (task: ScheduledTask, plans: PlanResponse[]) => {
+export const taskTitle = (task: ScheduledTask, plans: PlanResponse[], language: Language = "zh") => {
   if (task.title) return task.title;
   const plan = plans.find((p) => p.id === task.planId);
-  return (plan && findPath(plan, task.stepId)?.path.at(-1)?.title) || "未命名";
+  return (plan && findPath(plan, task.stepId)?.path.at(-1)?.title) || (language === "en" ? "Untitled" : "未命名");
 };
 
 export function planStatus(plan: PlanResponse, tasks: ScheduledTask[]): "done" | "skipped" | "active" | "ready" {

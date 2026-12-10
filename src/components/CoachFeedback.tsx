@@ -2,19 +2,25 @@
 
 import { useEffect, useRef, useState } from "react";
 import { dismissCoachNotice, useCoachFeedback } from "@/lib/coach-feedback";
+import { getCopy } from "@/lib/i18n";
+import { useStore } from "@/lib/store";
 
 /** Reads out each line as it is said, wherever the coach happens to be. */
 export function CoachAnnouncer() {
   const notice = useCoachFeedback(state => state.notices[0]);
+  const language = useStore(state => state.language);
+  const c = getCopy(language);
   return (
     <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
-      {notice && <span key={notice.id}>教练：{notice.text}</span>}
+      {notice && <span key={notice.id}>{c.common.coachPrefix}{notice.text}</span>}
     </div>
   );
 }
 
 /** What the coach is saying right now, as one more speech bubble: in the conversation, or beside the collapsed avatar. */
 export function CoachNotice({ planId, scoped = false }: { planId?: string; scoped?: boolean }) {
+  const language = useStore(state => state.language);
+  const c = getCopy(language);
   const notices = useCoachFeedback(state => state.notices);
   const head = notices[0];
   const belongs = (item: (typeof notices)[number]) =>
@@ -76,7 +82,7 @@ export function CoachNotice({ planId, scoped = false }: { planId?: string; scope
         {notice.action && (
           <div className="coach-replies">
             <button ref={confirm} type="button" onClick={() => choose(true)}>{notice.action.label}</button>
-            <button type="button" onClick={() => choose()}>{notice.onDismiss ? "取消" : "不用了"}</button>
+            <button type="button" onClick={() => choose()}>{notice.onDismiss ? c.common.cancel : c.common.noThanks}</button>
           </div>
         )}
       </div>

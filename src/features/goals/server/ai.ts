@@ -16,16 +16,22 @@ export const stepDraftsSchema = object({
   }) },
 });
 
+export function resolveOpenRouterApiKey(request?: Request): string {
+  const headerKey = request?.headers.get("x-openrouter-key")?.trim();
+  if (headerKey && headerKey.length <= 256) return headerKey;
+  return process.env.OPENROUTER_API_KEY?.trim() || "";
+}
+
 /** One structured completion, collected and parsed. */
 export async function completeJson<T>(
   prompt: string,
   schema: Record<string, unknown>,
   name: string,
   signal: AbortSignal,
-  options?: Pick<OpenRouterOptions, "model" | "reasoningEffort">,
+  options?: Partial<Pick<OpenRouterOptions, "model" | "reasoningEffort">> & { apiKey?: string },
 ): Promise<T> {
-  const apiKey = process.env.OPENROUTER_API_KEY;
-  if (!apiKey) throw new OpenRouterError("请先配置 OPENROUTER_API_KEY 并重启服务");
+  const apiKey = options?.apiKey?.trim() || process.env.OPENROUTER_API_KEY?.trim();
+  if (!apiKey) throw new OpenRouterError("请先在右上角设置中填入 OpenRouter API Key（或配置服务端 OPENROUTER_API_KEY）");
   let text = "";
   for await (const chunk of streamOpenRouter(prompt, {
     apiKey,

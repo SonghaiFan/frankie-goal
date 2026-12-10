@@ -5,14 +5,15 @@ import { endOfWeek, format, getISOWeek, startOfQuarter, startOfWeek } from "date
 import { useStore } from "@/lib/store";
 import { localDate, parseLocalDate, type ScheduledTask } from "@/lib/goal-data";
 import { taskTitle } from "@/lib/days";
+import { getCopy } from "@/lib/i18n";
 
-const WEEK = ["日", "一", "二", "三", "四", "五", "六"];
+interface Node { key: string; label: string; sub?: string; isToday?: boolean; dates: string[]; children: Node[]; level: "q" | "m" | "w" | "d" }
 
-interface Node { key: string; label: string; sub?: string; dates: string[]; children: Node[]; level: "q" | "m" | "w" | "d" }
-
-/** 做过的 for one goal: quarter → month → week → day, only where something happened. Read-only. */
+/** Track record for one goal: quarter → month → week → day, only where something happened. Read-only. */
 export function History({ planId }: { planId?: string }) {
   const all = useStore((s) => s.tasks), plans = useStore((s) => s.plans);
+  const language = useStore((s) => s.language);
+  const c = getCopy(language).history;
   const tasks = useMemo(() => planId ? all.filter((t) => t.planId === planId) : all, [all, planId]);
   const today = localDate(new Date());
   const completed = useMemo(() => tasks.filter(t => t.done && !t.skipped && t.date <= today), [tasks, today]);
@@ -29,14 +30,15 @@ export function History({ planId }: { planId?: string }) {
     for (const day of days) {
       const d = parseLocalDate(day);
       const q = node(null, `q-${format(startOfQuarter(d), "yyyyMM")}`, () => ({ level: "q", label: `${d.getFullYear()} Q${Math.floor(d.getMonth() / 3) + 1}` }));
-      const m = node(q.children, `m-${format(d, "yyyyMM")}`, () => ({ level: "m", label: `${d.getMonth() + 1}月` }));
+      const m = node(q.children, `m-${format(d, "yyyyMM")}`, () => ({ level: "m", label: c.monthLabel(d.getMonth()) }));
       const ws = startOfWeek(d, { weekStartsOn: 1 });
-      const w = node(m.children, `w-${format(d, "yyyyMM")}-${format(ws, "yyyyMMdd")}`, () => ({ level: "w", label: `第 ${getISOWeek(d)} 周`, sub: `${format(ws, "M/d")}–${format(endOfWeek(d, { weekStartsOn: 1 }), "M/d")}` }));
-      const dn = node(w.children, `d-${day}`, () => ({ level: "d", label: day === today ? "今天" : `${d.getMonth() + 1}/${d.getDate()}`, sub: `周${WEEK[d.getDay()]}` }));
+      const w = node(m.children, `w-${format(d, "yyyyMM")}-${format(ws, "yyyyMMdd")}`, () => ({ level: "w", label: c.weekLabel(getISOWeek(d)), sub: `${format(ws, "M/d")}–${format(endOfWeek(d, { weekStartsOn: 1 }), "M/d")}` }));
+      const isToday = day === today;
+      const dn = node(w.children, `d-${day}`, () => ({ level: "d", isToday, label: c.dayLabel(d, isToday), sub: c.daySub(d.getDay()) }));
       for (const n of [q, m, w, dn]) n.dates.push(day);
     }
     return roots;
-  }, [completed, today]);
+  }, [completed, today, c]);
 
   // The newest day starts open, including when the first completion arrives after mount.
   const [selected, setSelected] = useState<Set<string> | null>(null);
@@ -50,7 +52,7 @@ export function History({ planId }: { planId?: string }) {
     return next;
   });
 
-  if (!tree.length) return <p className="text-sm text-muted-foreground">还没有做过的事。划掉第一项，这里就开始记了。</p>;
+  if (!tree.length) return <p className="text-sm text-muted-foreground">{c.empty}</p>;
 
   const counts = (dates: string[]) => {
     const set = new Set(dates);
@@ -61,15 +63,15 @@ export function History({ planId }: { planId?: string }) {
 
   const render = (n: Node) => {
     const isOpen = open.has(n.key);
-    const c = counts(n.dates);
+    const cnt = counts(n.dates);
     return (
       <li key={n.key} className={n.level === "q" ? "" : "ml-1 border-l border-ink/10 pl-5"}>
         <button type="button" onClick={() => toggle(n.key)} aria-expanded={isOpen}
           className="-mx-2 flex w-full items-baseline gap-3 rounded-lg px-2 py-1.5 text-left hover:bg-white/70">
           <ChevronRight size={14} aria-hidden className={`shrink-0 self-center text-muted-foreground transition-transform ${isOpen ? "rotate-90" : ""}`} />
-          <span className={`${style[n.level]} ${n.label === "今天" ? "text-paddle" : ""}`}>{n.label}</span>
+          <span className={`${style[n.level]} ${n.isToday ? "text-paddle" : ""}`}>{n.label}</span>
           {n.sub && <span className="text-xs tabular-nums text-muted-foreground">{n.sub}</span>}
-          {c.total > 0 && <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground" title="做完 / 排了">{c.done}/{c.total}</span>}
+          {cnt.total > 0 && <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground" title={c.ratioTitle}>{cnt.done}/{cnt.total}</span>}
         </button>
         {isOpen && n.level === "d" && <DayRecord tasks={completed.filter(t => t.date === n.dates[0])} plans={plans} />}
         {isOpen && n.children.length > 0 && <ul className="pb-1">{n.children.map(render)}</ul>}
@@ -80,18 +82,20 @@ export function History({ planId }: { planId?: string }) {
 }
 
 function DayRecord({ tasks, plans }: { tasks: ScheduledTask[]; plans: ReturnType<typeof useStore.getState>["plans"] }) {
+  const language = useStore((s) => s.language);
+  const c = getCopy(language).history;
   const groups = [...new Set(tasks.map((t) => t.planId))];
   return (
     <div className="mb-2 ml-6 space-y-2">
       {groups.map((planId) => (
         <div key={planId}>
-          <p className="text-xs text-muted-foreground">{plans.find((p) => p.id === planId)?.goal ?? "已删除的目标"}</p>
+          <p className="text-xs text-muted-foreground">{plans.find((p) => p.id === planId)?.goal ?? c.deletedGoal}</p>
           <ul className="space-y-0.5">
             {tasks.filter((t) => t.planId === planId).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).map((t) => (
               <li key={t.id} className="flex items-center gap-2 text-sm">
                 <Check size={13} className="shrink-0 text-paddle" />
                 {t.seriesId && <Repeat size={12} className="shrink-0 text-paddle" />}
-                <span>{taskTitle(t, plans)}</span>
+                <span>{taskTitle(t, plans, language)}</span>
               </li>
             ))}
           </ul>
@@ -101,11 +105,13 @@ function DayRecord({ tasks, plans }: { tasks: ScheduledTask[]; plans: ReturnType
   );
 }
 
-export function HistoryDetails({ planId, label = "做过的", className = "plan-history" }: { planId?: string; label?: string; className?: string }) {
+export function HistoryDetails({ planId, label, className = "plan-history" }: { planId?: string; label?: string; className?: string }) {
+  const language = useStore((s) => s.language);
+  const resolvedLabel = label ?? getCopy(language).history.defaultLabel;
   return (
     <details className={`${className} group/cal`}>
       <summary className="plan-history-summary">
-        <CalendarDays size={15} aria-hidden /> {label}
+        <CalendarDays size={15} aria-hidden /> {resolvedLabel}
         <ChevronDown size={14} aria-hidden className="ml-auto transition-transform group-open/cal:rotate-180" />
       </summary>
       <div className="mt-4">

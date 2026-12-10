@@ -4,7 +4,8 @@ import {
   streamOpenRouter,
   OpenRouterError,
 } from "../src/features/goals/server/openrouter.ts";
-import { completeJson, object, quickCompletion, string } from "../src/features/goals/server/ai.ts";
+import { completeJson, object, quickCompletion, resolveOpenRouterApiKey, string } from "../src/features/goals/server/ai.ts";
+import { openRouterHeaders } from "../src/lib/ai-settings.ts";
 import { generateGoalPlan } from "../src/features/goals/server/generate.ts";
 import { validIntake } from "../src/features/goals/intake.ts";
 const frame = (content: string) =>
@@ -179,4 +180,25 @@ test("coach intake requires alternating turns and a nonempty user answer", () =>
   assert.equal(validIntake([user, coach], "zh"), false);
   assert.equal(validIntake([user, user, user], "zh"), false);
   assert.equal(validIntake([{ ...user, text: "  " }], "zh"), false);
+});
+
+test("BYOK OpenRouter key header overrides server env and omits blank headers", (t) => {
+  const previousKey = process.env.OPENROUTER_API_KEY;
+  process.env.OPENROUTER_API_KEY = "server-env-key";
+  t.after(() => {
+    if (previousKey === undefined) delete process.env.OPENROUTER_API_KEY;
+    else process.env.OPENROUTER_API_KEY = previousKey;
+  });
+
+  assert.deepEqual(openRouterHeaders("  sk-or-v1-abc  "), { "X-OpenRouter-Key": "sk-or-v1-abc" });
+  assert.deepEqual(openRouterHeaders("   "), {});
+  assert.deepEqual(openRouterHeaders(undefined), {});
+
+  const withHeader = new Request("http://localhost/api/goals", {
+    headers: openRouterHeaders("sk-or-v1-user"),
+  });
+  assert.equal(resolveOpenRouterApiKey(withHeader), "sk-or-v1-user");
+
+  const withoutHeader = new Request("http://localhost/api/goals");
+  assert.equal(resolveOpenRouterApiKey(withoutHeader), "server-env-key");
 });

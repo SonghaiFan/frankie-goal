@@ -1,4 +1,5 @@
 import { generateGoalPlan } from "@/features/goals/server/generate";
+import { resolveOpenRouterApiKey } from "@/features/goals/server/ai";
 import { validatePlan } from "@/lib/goal-data";
 import { OpenRouterError } from "@/features/goals/server/openrouter";
 import { MAX_GOAL_CONTEXT, MAX_GOAL_LENGTH } from "@/features/goals/intake";
@@ -23,11 +24,14 @@ export async function POST(request: Request) {
       { error: "请填写有效的目标和背景，并选择语言" },
       { status: 400 },
     );
-  if (!process.env.OPENROUTER_API_KEY)
+  const apiKey = resolveOpenRouterApiKey(request);
+  if (!apiKey)
     return Response.json(
       {
         error:
-          "请先在 .env.local 中配置 OPENROUTER_API_KEY，再重启服务。手动目标与时间规划仍可使用。",
+          body.language === "en"
+            ? "Add your OpenRouter API key in top-right Settings (or configure OPENROUTER_API_KEY on the server)."
+            : "请先在右上角「设置」中填入你的 OpenRouter API Key，或在服务端配置 OPENROUTER_API_KEY。",
       },
       { status: 503 },
     );
@@ -51,6 +55,7 @@ export async function POST(request: Request) {
       try {
         const plan = await generateGoalPlan(body.goal.trim(), body.language, {
           context: body.context?.trim(),
+          apiKey,
           signal: AbortSignal.any([
             request.signal,
             generationController.signal,

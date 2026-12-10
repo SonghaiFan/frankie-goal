@@ -2,8 +2,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { coachSay } from "@/lib/coach-feedback";
 import { coachRemark } from "@/lib/coach-remark";
-
-const STAMP_QUIPS = ["这一板子，免了。", "做完了。板子表示失业。", "G♥AL：今天的这一件。"];
+import { getCopy } from "@/lib/i18n";
+import { useStore } from "@/lib/store";
 
 export function PaddleMark({ size = 40, className = "" }: { size?: number; className?: string }) {
   return (
@@ -17,7 +17,8 @@ export function usePaddle() {
   const [beat, setBeat] = useState<number | null>(null);
   const timer = useRef<number>();
   const play = useCallback((_kind: "stamp", quip?: string, about?: { planId: string; done: string }) => {
-    const text = quip ?? STAMP_QUIPS[Math.floor(Math.random() * STAMP_QUIPS.length)];
+    const quips = getCopy(useStore.getState().language).paddle.stampQuips;
+    const text = quip ?? quips[Math.floor(Math.random() * quips.length)];
     setBeat(Date.now());
     if (about) coachRemark(about.planId, `${about.done}${text}`);
     else coachSay(text);

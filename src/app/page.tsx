@@ -16,7 +16,9 @@ import { chapterCleared, currentChapter, findPath, inPlan, planStatus } from "@/
 import { canBreakDown, describeRule, habitProgress, seriesKey, stepKind } from "@/lib/scheduler";
 import { explainGoal } from "@/lib/coach-remark";
 import { goalFocus, useCoachRoute } from "@/lib/coach-route";
+import { getCopy } from "@/lib/i18n";
 import { splitJobKey, splitStepAsync, useJobs } from "@/lib/jobs";
+import { useMutationReveal } from "@/lib/mutation-hook";
 
 const PlanExport = dynamic(
   () => import("@/features/goals/components/PlanDisplay").then((m) => m.PlanExport),
@@ -37,8 +39,22 @@ function Workspace() {
   const [focus, setFocus] = useState<string[]>([]);
   const activeJobs = useJobs((s) => s.active);
   const failedJobs = useJobs((s) => s.failed);
+  const reveal = useMutationReveal((s) => s.reveal);
 
-  useEffect(() => { setFocus([]); }, [activeId]);
+  useEffect(() => {
+    if (reveal && reveal.planId === activeId && reveal.stepId && saved) {
+      const where = findPath(saved, reveal.stepId);
+      if (where) {
+        const target = where.path.at(-1);
+        const pathIds = target?.children?.length
+          ? where.path.map((s) => s.id)
+          : where.path.slice(0, -1).map((s) => s.id);
+        setFocus(pathIds);
+        return;
+      }
+    }
+    setFocus([]);
+  }, [activeId, reveal?.id]);
   useEffect(() => { setMounted(true); }, []);
 
   useEffect(() => {
@@ -71,6 +87,8 @@ function Workspace() {
   // Screen 3 & 4: Welcome / Full-screen Chat (CoachWidget owns the viewport)
   if (screen !== "goal" || !saved) return null;
 
+  const copy = getCopy(language);
+  const c = copy.plan;
   const scheduled = inPlan(saved, tasks);
   const hasSteps = saved.phases.some((p) => p.steps.length > 0);
   const steps = saved.phases.flatMap((p) => p.steps);
@@ -92,14 +110,14 @@ function Workspace() {
       id: crypto.randomUUID(),
       title: stepTitle,
       description: String(form.get("description") || ""),
-      estimatedDuration: String(form.get("duration") || "待估算"),
+      estimatedDuration: String(form.get("duration") || copy.common.estimatePending),
       difficulty: Difficulty.Easy,
       type: TaskType.Action,
       isBreakable: true,
     };
     const phases = saved.phases.length
       ? saved.phases
-      : [{ id: crypto.randomUUID(), title: "第一章", description: "", duration: "", status: "current" as const, steps: [] }];
+      : [{ id: crypto.randomUUID(), title: copy.common.chapterDefault, description: "", duration: "", status: "current" as const, steps: [] }];
     const target = currentChapter({ ...saved, phases })?.id ?? phases[phases.length - 1].id;
     addPlan({
       ...saved,
@@ -132,12 +150,12 @@ function Workspace() {
     if (!busy && !failed) return null;
     return <>
       {busy && (
-        <p role="status" className="flex items-center gap-2 py-2 text-sm text-paddle"><Loader2 size={14} className="animate-spin" /> 在拆成一小时以内的小关卡…</p>
+        <p role="status" className="flex items-center gap-2 py-2 text-sm text-paddle"><Loader2 size={14} className="animate-spin" /> {c.splittingStatus}</p>
       )}
       {failed && !busy && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
           <button type="button" onClick={() => void splitStepAsync(saved.id, step.id).catch(() => {})} className="inline-flex items-center gap-1 font-semibold text-paddle hover:text-ink">
-            <RotateCcw size={13} /> 重试
+            <RotateCcw size={13} /> {copy.common.retry}
           </button>
         </div>
       )}
@@ -161,11 +179,11 @@ function Workspace() {
           <header className="goal-sheet-head">
             <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-muted-foreground">
               <span className="goals-hub-badge" data-kind={allDone ? "ready" : allSkipped ? "chat" : scheduled ? "active" : "ready"}>
-                {allDone ? "已通关" : allSkipped ? "已全部跳过" : scheduled ? "进行中" : "待开始"}
+                {allDone ? copy.goals.states.done : allSkipped ? copy.goals.states.skipped : scheduled ? copy.goals.states.active : copy.goals.states.ready}
               </span>
               {chapterAt >= 0 && (
                 <span className="tabular-nums">
-                  第 {chapterAt + 1}{chapters.length > 1 && `/${chapters.length}`} 章 · {chapters[chapterAt].title}
+                  {c.chapterTag(chapterAt + 1, chapters.length, chapters[chapterAt].title)}
                 </span>
               )}
             </div>
@@ -183,15 +201,15 @@ function Workspace() {
             {!scheduled && hasSteps ? (
               <div className="goal-cta-bar">
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-bold text-ink">路线已拆好，确认后就排进「今天」</p>
-                  <p className="text-xs text-muted-foreground">可以先看看下面关卡，想调整随时找教练聊。</p>
+                  <p className="text-sm font-bold text-ink">{c.ctaTitle}</p>
+                  <p className="text-xs text-muted-foreground">{c.ctaSub}</p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <Button variant="paddle" onClick={startNow}>
-                    开始执行 <ArrowRight size={15} aria-hidden />
+                    {c.startBtn} <ArrowRight size={15} aria-hidden />
                   </Button>
                   <Button variant="ghost" onClick={openCoach}>
-                    <MessageCircle size={15} aria-hidden /> 让教练调整
+                    <MessageCircle size={15} aria-hidden /> {c.adjustBtn}
                   </Button>
                 </div>
               </div>
@@ -199,15 +217,15 @@ function Workspace() {
               <div className="flex flex-wrap items-center gap-3 pt-1">
                 {allSkipped ? (
                   <Button variant="paddle" size="sm" onClick={() => resetPlan(saved.id)}>
-                    <RotateCcw size={14} aria-hidden /> 重新开始
+                    <RotateCcw size={14} aria-hidden /> {c.restartBtn}
                   </Button>
                 ) : scheduled && !allDone ? (
                   <Link href="/?tab=today" className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-paddle px-4 text-sm font-bold text-white hover:bg-ink">
-                    {current && chapterCleared(current) ? "去「今天」通关" : "去做今天的任务"} <ArrowRight size={14} aria-hidden />
+                    {current && chapterCleared(current) ? c.goTodayPass : c.goTodayWork} <ArrowRight size={14} aria-hidden />
                   </Link>
                 ) : null}
                 <Button variant="ghost" size="sm" onClick={openCoach}>
-                  <MessageCircle size={14} aria-hidden /> 找教练聊聊
+                  <MessageCircle size={14} aria-hidden /> {c.chatWithCoach}
                 </Button>
                 {saved.summary.trim() && (
                   <button
@@ -218,7 +236,7 @@ function Workspace() {
                       explainGoal(saved, language);
                     }}
                   >
-                    <MessageCircleQuestion size={15} aria-hidden /> {language === "en" ? "Why this path?" : "为什么这样拆？"}
+                    <MessageCircleQuestion size={15} aria-hidden /> {c.whyThisPath}
                   </button>
                 )}
               </div>
@@ -236,7 +254,7 @@ function Workspace() {
               const p = rule ? habitProgress(rule, tasks, seriesKey(saved.id, step.id)) : null;
               return <>
                 {rule && p && (
-                  <span title={describeRule(rule)} className="inline-flex items-center gap-1 rounded-md bg-ink/5 px-2 py-1 text-xs font-semibold tabular-nums">
+                  <span title={describeRule(rule, language)} className="inline-flex items-center gap-1 rounded-md bg-ink/5 px-2 py-1 text-xs font-semibold tabular-nums">
                     <Repeat size={13} className="text-paddle" /> {p.done}/{p.target}
                   </span>
                 )}
@@ -250,8 +268,8 @@ function Workspace() {
                 className="add-step"
               >
                 <Plus size={16} className="text-paddle shrink-0" />
-                <input aria-label="添加关卡" name="title" required autoComplete="off"
-                  placeholder={steps.length ? "再加一个关卡" : "第一个关卡，如「列出作品清单」"}
+                <input aria-label={c.addStepAria} name="title" required autoComplete="off"
+                  placeholder={steps.length ? c.addStepMorePlaceholder : c.addStepFirstPlaceholder}
                   className="flex-1 bg-transparent py-3 text-sm placeholder:text-ink/35 focus:outline-none" />
               </form>
             }

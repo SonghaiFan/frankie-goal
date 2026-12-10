@@ -52,4 +52,10 @@ next-env.d.ts
 /data/
 /.gemini/
 
+# Tauri build artifacts
+/src-tauri/target/
+/src-tauri/gen/
+/src-tauri/resources/server/
+
+
 

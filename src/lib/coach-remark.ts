@@ -1,6 +1,7 @@
 import { MAX_GOAL_LENGTH, trimRemarks } from "@/features/goals/intake";
 import type { Language, PlanResponse } from "@/features/goals/types";
 import { coachSay, type FeedbackOptions } from "./coach-feedback";
+import { getCopy } from "./i18n";
 import { useStore } from "./store";
 
 /**
@@ -20,6 +21,6 @@ const reasonId = (planId: string) => `why:${planId}`;
 
 /** Why the goal was broken down this way (the first-principles summary), in the coach's words. */
 export function explainGoal(plan: PlanResponse, language: Language) {
-  const text = `${language === "en" ? "Why this path: " : "为什么这样拆："}${plan.summary.trim()}`;
+  const text = `${getCopy(language).coach.whyPrefix}${plan.summary.trim()}`;
   coachRemark(plan.id, text.slice(0, MAX_GOAL_LENGTH), {}, reasonId(plan.id));
 }

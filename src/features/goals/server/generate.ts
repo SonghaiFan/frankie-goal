@@ -6,6 +6,7 @@ interface GenOptions {
   onPartialUpdate?: (plan: PlanResponse) => void;
   signal?: AbortSignal;
   context?: string;
+  apiKey?: string;
 }
 const naiveJsonRepair = (jsonStr: string): string => {
   let modified = jsonStr.trim();
@@ -72,8 +73,8 @@ export async function generateGoalPlan(
   language: Language,
   options: GenOptions = {},
 ): Promise<PlanResponse> {
-  const apiKey = process.env.OPENROUTER_API_KEY;
-  if (!apiKey) throw new OpenRouterError("请先配置 OPENROUTER_API_KEY。");
+  const apiKey = options.apiKey?.trim() || process.env.OPENROUTER_API_KEY?.trim();
+  if (!apiKey) throw new OpenRouterError("请先在右上角设置中填入 OpenRouter API Key（或配置 OPENROUTER_API_KEY）。");
 
   const langInstruction =
     language === "zh"
@@ -118,7 +119,7 @@ export async function generateGoalPlan(
     --- CONTENT REQUIREMENTS ---
     - **Goal Title**: Simplify the user's input into a concise, punchy title (max 5-7 words).
     - **Summary**: Explain the "First Principles" logic in two sentences. Why is this the most efficient path?
-    - **Motivational Quote**: A short quote that fits the context.
+    - **Motivational Quote**: A sharp, playfully strict one-liner from a commanding "red paddle" coach (no cheesy clichés).
     - **Steps**: Actionable, direct, and non-bureaucratic.
     ${taskClassification}
     ${kickoffInstruction}

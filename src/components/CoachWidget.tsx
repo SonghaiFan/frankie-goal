@@ -12,12 +12,12 @@ import { goalFocus, rememberGoal, useCoachRoute, type CoachMode } from "@/lib/co
 import { coachSay } from "@/lib/coach-feedback";
 import { dayItems, findPath, inPlan, planStatus, prepareGoal } from "@/lib/days";
 import { localDate } from "@/lib/goal-data";
+import { getCopy } from "@/lib/i18n";
 import { useStore } from "@/lib/store";
 import { GoalCoach } from "./GoalCoach";
 import { GoalIntake } from "./GoalIntake";
 import { CoachAnnouncer, CoachNotice } from "./CoachFeedback";
 import { draftTitle } from "./ConversationList";
-import { DataControls } from "./DataControls";
 
 export function CoachWidget() {
   const { screen, mode, hasAny, hasScheduled, plan, thread, draftThreads, taskId, coachHref, createThread } = useCoachRoute();
@@ -26,7 +26,6 @@ export function CoachWidget() {
   const taskParam = searchParams.get("task");
   const chatParam = searchParams.get("chat");
   const language = useStore((state) => state.language);
-  const setLanguage = useStore((state) => state.setLanguage);
   const plans = useStore((state) => state.plans);
   const tasks = useStore((state) => state.tasks);
   const task = tasks.find((item) => item.id === taskId);
@@ -77,10 +76,28 @@ export function CoachWidget() {
   }, [mode]);
 
   useEffect(() => {
-    if (!mounted || mode !== "stage") return;
-    if (matchMedia("(pointer: fine)").matches) focusComposer();
-    else if (document.activeElement === launcher.current) heading.current?.focus({ preventScroll: true });
+    if (!mounted || mode === "closed") return;
+    if (matchMedia("(pointer: fine)").matches) {
+      focusComposer();
+    } else if (mode === "stage" && document.activeElement === launcher.current) {
+      heading.current?.focus({ preventScroll: true });
+    }
   }, [mounted, mode, screen]);
+
+  // Global Escape step-back (stage -> float -> closed), even if focus sits outside the panel.
+  useEffect(() => {
+    if (mode === "closed" || (screen === "welcome" && !hasAny)) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      if (document.querySelector("dialog[open]") || document.querySelector(".ai-panel")) return;
+      event.preventDefault();
+      if (mode === "stage") stepBackFromStage();
+      else show("closed");
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, screen, plan?.id, hasAny, hasScheduled]);
 
   useEffect(() => {
     const viewport = window.visualViewport;
@@ -125,7 +142,8 @@ export function CoachWidget() {
       !stack.current?.contains(target) &&
       !launcher.current?.contains(target) &&
       !widget.current?.querySelector(".coach-thoughts")?.contains(target) &&
-      !document.querySelector(".app-masthead")?.contains(target);
+      !document.querySelector(".app-masthead")?.contains(target) &&
+      !document.querySelector("dialog[open]")?.contains(target);
 
     const onPointerDown = (event: PointerEvent) => {
       down = { x: event.clientX, y: event.clientY, time: Date.now(), outside: isOutside(event.target as Node | null) };
@@ -176,11 +194,13 @@ export function CoachWidget() {
     setGenerating((ids) => [...ids, threadId]);
     try {
       const lang = useStore.getState().language;
+      const copy = getCopy(lang).coach;
       const result = await generatePlan(
         goal,
         lang,
         (partial) => setStreaming((prev) => ({ ...prev, [threadId]: partial })),
         context,
+        useStore.getState().aiSettings?.apiKey,
       );
       const latest = useStore.getState();
       if (latest.coachPending[threadId] !== token || !latest.coachThreads.some((item) => item.id === threadId)) return;
@@ -192,18 +212,17 @@ export function CoachWidget() {
             ...existingThread.messages,
             {
               role: "coach",
-              text: lang === "en"
-                ? "The roadmap is ready. Check the steps above—hit Start when it looks right, or tell me what to adjust."
-                : "路线拆好了，看看页面上的步骤。满意就直接点「开始执行」，想调哪里跟我说。",
+              text: copy.planReadyMessage,
             },
           ],
         });
       }
       latest.addPlan(prepareGoal({ ...result, context }, localDate(new Date()), [context, goal].filter(Boolean).join("\n")), threadId);
       if (window.location.href === origin) openGoal(result.id);
-      else coachSay("目标已生成。", { action: { label: "查看目标", run: () => openGoal(result.id) } });
+      else coachSay(copy.planReadyToast, { action: { label: copy.viewGoal, run: () => openGoal(result.id) } });
     } catch (error) {
-      coachSay(error instanceof Error ? error.message : "目标暂时拆不出来，请重试。");
+      const copy = getCopy(useStore.getState().language).coach;
+      coachSay(error instanceof Error ? error.message : copy.planGenFailed);
     } finally {
       setGenerating((ids) => ids.filter((id) => id !== threadId));
       setStreaming((prev) => {
@@ -223,42 +242,42 @@ export function CoachWidget() {
 
   function manual({ goal }: GoalBrief, threadId: string) {
     const state = useStore.getState();
+    const copy = getCopy(state.language);
     const chat = state.coachThreads.find((item) => item.id === threadId);
     if (!goal || !chat || chat.messages.length) return;
     state.saveCoachThread({
       ...chat, draft: "", messages: [
         { role: "user", text: goal },
-        { role: "coach", text: "目标建好了。你可以继续告诉我更多背景。" },
+        { role: "coach", text: copy.coach.manualCreated },
       ],
     });
     const id = crypto.randomUUID();
     state.addPlan(prepareGoal({
       id, goal, summary: "", motivationalQuote: "", createdAt: Date.now(),
-      phases: [{ id: crypto.randomUUID(), title: "第一章", description: "", duration: "", steps: [] }],
+      phases: [{ id: crypto.randomUUID(), title: copy.common.chapterDefault, description: "", duration: "", steps: [] }],
     }, localDate(new Date())), threadId);
     openGoal(id);
   }
 
   if (!mounted) return null;
 
+  const c = getCopy(language).coach;
   const taskTitle = task && (task.title || (plan && findPath(plan, task.stepId)?.path.at(-1)?.title));
   const onStage = mode === "stage";
   const isWelcome = screen === "welcome";
   const talking = Boolean(thread?.messages.length);
-  const openingLine = isFreshComposer
-    ? "说吧，这次想拿下什么目标？交给我来拆，你只管照着做。"
-    : undefined;
+  const openingLine = isFreshComposer ? c.openingWelcome : undefined;
 
   const isOverview = screen === "today" || screen === "goals";
   const canSwitchTarget = isOverview && plans.length + draftThreads.length > 1;
   const currentTargetValue = plan ? `plan:${plan.id}` : thread ? `thread:${thread.id}` : "new";
-  const contextKind = plan ? "目标" : thread ? "继续" : "新目标";
+  const contextKind = plan ? c.contextKindGoal : thread ? c.contextKindDraft : c.contextKindNew;
   const contextTitle = plan
     ? (taskTitle ? `${plan.goal} · ${taskTitle}` : plan.goal)
     : thread
       ? draftTitle(thread)
-      : "聊一个新目标";
-  const chatPillLabel = plan ? `聊聊：${plan.goal}` : thread ? `继续聊：${draftTitle(thread)}` : "聊一个新目标";
+      : c.contextTitleNew;
+  const chatPillLabel = plan ? c.chatPillGoal(plan.goal) : thread ? c.chatPillDraft(draftTitle(thread) ?? "") : c.chatPillNew;
 
   function handleSwitchTarget(value: string) {
     if (value === "new") {
@@ -325,54 +344,47 @@ export function CoachWidget() {
               </span>
               <h1 className="landing-slogan">
                 {isWelcome ? (
-                  <>别光想了，把目标<em>拍板</em>下来。</>
+                  <>{c.welcomeSloganBefore}<em>{c.welcomeSloganAccent}</em>{c.welcomeSloganAfter}</>
                 ) : (
-                  <>下一个目标，<em>交给我</em>来拆。</>
+                  <>{c.newGoalSloganBefore}<em>{c.newGoalSloganAccent}</em>{c.newGoalSloganAfter}</>
                 )}
               </h1>
               <p className="landing-sub">
-                你说目标，我拆步骤、盯进度。今天这一板子，能不能免看你表现。
+                {c.landingSub}
               </p>
             </header>
           ) : (
-            onStage && <h1 className="coach-subject">{plan?.goal || draftTitle(thread) || "新建目标"}</h1>
+            onStage && <h1 className="coach-subject">{plan?.goal || draftTitle(thread) || c.newGoalSubject}</h1>
           )}
           <section id="goal-coach-panel" className="coach-panel" aria-labelledby="goal-coach-heading"
-            aria-hidden={open ? undefined : true} ref={(node) => { if (node) node.inert = !open; }}
-            onKeyDown={(event) => {
-              if (event.key === "Escape" && !event.defaultPrevented && !event.nativeEvent.isComposing) {
-                if (!onStage) show("closed");
-                else stepBackFromStage();
-                event.stopPropagation();
-              }
-            }}>
-            <h2 id="goal-coach-heading" ref={heading} tabIndex={-1} className="sr-only">目标教练</h2>
+            aria-hidden={open ? undefined : true} ref={(node) => { if (node) node.inert = !open; }}>
+            <h2 id="goal-coach-heading" ref={heading} tabIndex={-1} className="sr-only">{c.panelHeading}</h2>
             {!isFreshComposer && (
               <header className="coach-panel-head">
                 {canSwitchTarget ? (
                   <label className="coach-context coach-context-switch" title={contextTitle}>
                     <span className="coach-context-tag" data-kind={plan ? "goal" : "draft"}>{contextKind}</span>
                     <select
-                      aria-label="切换对话对象"
+                      aria-label={c.switcherAria}
                       value={currentTargetValue}
                       onChange={(event) => handleSwitchTarget(event.target.value)}
                       className="coach-context-select"
                     >
                       {plans.length > 0 && (
-                        <optgroup label="已有目标">
+                        <optgroup label={c.existingGoals}>
                           {plans.map((item) => (
                             <option key={item.id} value={`plan:${item.id}`}>{item.goal}</option>
                           ))}
                         </optgroup>
                       )}
                       {draftThreads.length > 0 && (
-                        <optgroup label="聊到一半">
+                        <optgroup label={c.halfTalked}>
                           {draftThreads.map((item) => (
                             <option key={item.id} value={`thread:${item.id}`}>{draftTitle(item)}</option>
                           ))}
                         </optgroup>
                       )}
-                      <option value="new">+ 新建目标</option>
+                      <option value="new">{c.newGoalOption}</option>
                     </select>
                     <ChevronDown size={13} className="coach-context-chevron" aria-hidden />
                   </label>
@@ -384,17 +396,17 @@ export function CoachWidget() {
                 )}
                 <div className="coach-panel-actions">
                   {(isOverview || !plan) && (
-                    <Link href="/?chat=new" className="coach-new-link" title="开启全新目标对话">
-                      <Plus size={13} aria-hidden /> 新目标
+                    <Link href="/?chat=new" className="coach-new-link" title={c.newGoalTitle}>
+                      <Plus size={13} aria-hidden /> {c.newGoalBtn}
                     </Link>
                   )}
                   {!onStage ? (
-                    <button type="button" className="coach-close-btn" onClick={() => show("closed")} aria-label="收起对话" title="收起对话">
+                    <button type="button" className="coach-close-btn" onClick={() => show("closed")} aria-label={c.collapseAria} title={c.collapseAria}>
                       <X size={17} aria-hidden />
                     </button>
                   ) : (
                     <button type="button" className="coach-return" onClick={stepBackFromStage}>
-                      <Minimize2 size={15} aria-hidden /> {plan ? "回到目标" : "收起"}
+                      <Minimize2 size={15} aria-hidden /> {plan ? c.returnToGoal : c.collapseBtn}
                     </button>
                   )}
                 </div>
@@ -402,25 +414,24 @@ export function CoachWidget() {
             )}
             <GoalIntake open={open} generating={Boolean(thread && generating.includes(thread.id))}
               streamingPlan={thread ? streaming[thread.id] : undefined}
-              plan={plan} thread={thread} taskId={taskId} language={language} onLanguage={setLanguage}
+              plan={plan} thread={thread} taskId={taskId} language={language}
               onCreateThread={createThread} onGenerate={generate} onManual={manual}
               onStartPlan={(planId) => { useStore.getState().schedulePlan(planId); router.push("/?tab=today"); }}
               page={pageContext} onNavigate={handleCoachNavigate}
-              compact={mobile && mode === "float"} onExpand={() => show("stage")}
+              compact={mode === "float"} onExpand={() => show("stage")}
               opening={openingLine} notice={open && <CoachNotice planId={plan?.id} scoped />} />
           </section>
-          {isWelcome && <div className="coach-data"><DataControls /></div>}
         </div>
         {!open && <div className="coach-aside"><CoachNotice planId={screen === "goal" ? plan?.id : undefined} /></div>}
         {hasAny && !onStage && (
-          <nav aria-label="状态切换" className="coach-thoughts">
+          <nav aria-label={c.pillsNavAria} className="coach-thoughts">
             <Link
               href="/?tab=today"
               aria-current={screen === "today" && mode === "closed" ? "page" : undefined}
               className="coach-thought"
             >
               <CheckSquare size={14} aria-hidden />
-              <span>今天</span>
+              <span>{c.pillToday}</span>
               {todayLeft > 0 && <span className="coach-thought-badge">{todayLeft}</span>}
             </Link>
             <Link
@@ -429,7 +440,7 @@ export function CoachWidget() {
               className="coach-thought"
             >
               <Target size={14} aria-hidden />
-              <span>目标</span>
+              <span>{c.pillGoals}</span>
             </Link>
             <button
               type="button"
@@ -441,7 +452,7 @@ export function CoachWidget() {
               data-active={mode === "float" ? "" : undefined}
             >
               <MessageCircle size={14} aria-hidden />
-              <span>聊聊</span>
+              <span>{c.pillChat}</span>
             </button>
           </nav>
         )}

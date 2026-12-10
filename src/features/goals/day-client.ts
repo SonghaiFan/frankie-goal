@@ -1,6 +1,7 @@
 /** Client side of the split and chapter APIs: what is sent, and the calls. */
 import type { Language, PlanPhase, PlanResponse, PlanStep } from "./types";
 import type { ScheduledTask } from "@/lib/goal-data";
+import { openRouterHeaders } from "@/lib/ai-settings";
 import { addDays } from "@/lib/scheduler";
 import { localDate } from "@/lib/goal-data";
 import { checkpoints, chapterProgress, findPath, isCleared, type StepDraft } from "@/lib/days";
@@ -39,10 +40,15 @@ function recent(plan: PlanResponse, tasks: ScheduledTask[], date: string): Histo
   return out;
 }
 
-async function post<T>(url: string, body: unknown, signal?: AbortSignal): Promise<T> {
-  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
+async function post<T>(url: string, body: unknown, signal?: AbortSignal, fallback = "Generation failed", apiKey?: string): Promise<T> {
+  const r = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...openRouterHeaders(apiKey) },
+    body: JSON.stringify(body),
+    signal,
+  });
   const json = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(json.error || "生成失败"), { status: r.status });
+  if (!r.ok) throw Object.assign(new Error(json.error || fallback), { status: r.status });
   return json as T;
 }
 
@@ -50,15 +56,17 @@ export interface FocusRequest {
   title: string;
   description: string;
   started: boolean;
+  language?: Language;
 }
 
-export async function fetchFocusAction(task: FocusRequest) {
-  const result = await post<{ action: string }>("/api/focus", task, AbortSignal.timeout(8000));
-  if (typeof result.action !== "string" || !result.action.trim()) throw new Error("没有生成起步动作");
+export async function fetchFocusAction(task: FocusRequest, apiKey?: string) {
+  const en = task.language === "en";
+  const result = await post<{ action: string }>("/api/focus", task, AbortSignal.timeout(8000), en ? "Generation failed" : "生成失败", apiKey);
+  if (typeof result.action !== "string" || !result.action.trim()) throw new Error(en ? "Couldn't generate a kickoff move" : "没有生成起步动作");
   return result.action.trim();
 }
 
-export async function fetchSplit(plan: PlanResponse, step: PlanStep, language: Language): Promise<StepDraft[]> {
+export async function fetchSplit(plan: PlanResponse, step: PlanStep, language: Language, apiKey?: string): Promise<StepDraft[]> {
   const where = findPath(plan, step.id);
   const parent = where?.path.at(-2);
   const siblings = parent?.children ?? where?.phase.steps ?? [];
@@ -69,10 +77,10 @@ export async function fetchSplit(plan: PlanResponse, step: PlanStep, language: L
     step: { title: step.title, description: step.description, estimatedDuration: step.estimatedDuration },
     done: siblings.filter((s) => s.id !== step.id && isCleared(s)).map((s) => s.title),
   };
-  return (await post<{ steps: StepDraft[] }>("/api/split", req, AbortSignal.timeout(95_000))).steps;
+  return (await post<{ steps: StepDraft[] }>("/api/split", req, AbortSignal.timeout(95_000), language === "en" ? "Generation failed" : "生成失败", apiKey)).steps;
 }
 
-export async function fetchChapter(plan: PlanResponse, chapter: PlanPhase, mode: "open" | "extend", tasks: ScheduledTask[], language: Language): Promise<StepDraft[]> {
+export async function fetchChapter(plan: PlanResponse, chapter: PlanPhase, mode: "open" | "extend", tasks: ScheduledTask[], language: Language, apiKey?: string): Promise<StepDraft[]> {
   const today = localDate(new Date());
   const req: ChapterRequest = {
     language, goal: plan.goal, context: plan.context, mode,
@@ -80,5 +88,5 @@ export async function fetchChapter(plan: PlanResponse, chapter: PlanPhase, mode:
     path: plan.phases.map((p) => ({ title: p.title, outcome: p.outcome, status: p.status, daysUsed: chapterProgress(plan, p, tasks).days, estimatedDays: p.estimatedDays })),
     history: recent(plan, tasks, today),
   };
-  return (await post<{ steps: StepDraft[] }>("/api/chapter", req, AbortSignal.timeout(95_000))).steps;
+  return (await post<{ steps: StepDraft[] }>("/api/chapter", req, AbortSignal.timeout(95_000), language === "en" ? "Generation failed" : "生成失败", apiKey)).steps;
 }

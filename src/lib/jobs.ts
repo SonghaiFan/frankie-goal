@@ -7,6 +7,7 @@ import { coachSay } from "./coach-feedback";
 import { assembleDay, currentChapter, findPath, freshBudget, needsPlanning, nextLeaves, toSteps } from "./days";
 import { FOCUS_DURATION_MS, setFocusSession } from "./focus-session";
 import { localDate, type ScheduledTask } from "./goal-data";
+import { getCopy } from "./i18n";
 import { planningToday } from "./next-action";
 import { useStore } from "./store";
 
@@ -56,7 +57,7 @@ export function splitStepAsync(planId: string, stepId: string, opts: { date?: st
   const date = opts.date ?? localDate(new Date());
   return runJob(key, step.title, async () => {
     try {
-      const drafts = await fetchSplit(plan, step, useStore.getState().language);
+      const drafts = await fetchSplit(plan, step, useStore.getState().language, useStore.getState().aiSettings?.apiKey);
       const fresh = useStore.getState().plans.find((p) => p.id === planId);
       const freshWhere = fresh && findPath(fresh, stepId);
       const freshStep = freshWhere?.path.at(-1);
@@ -64,7 +65,8 @@ export function splitStepAsync(planId: string, stepId: string, opts: { date?: st
       if (useStore.getState().tasks.some((t) => t.planId === planId && t.stepId === stepId && !t.done && !t.skipped)) return;
       useStore.getState().splitStep(planId, stepId, toSteps(drafts, date, freshWhere.phase.estimatedDays));
     } catch (error) {
-      const message = error instanceof Error ? error.message : "没拆出来";
+      const c = getCopy(useStore.getState().language);
+      const message = error instanceof Error ? error.message : c.jobs.splitFailed;
       useJobs.setState((s) => ({ failed: { ...s.failed, [key]: message } }));
       if (!opts.silent) coachSay(message);
       throw error;
@@ -76,22 +78,24 @@ export function splitStepAsync(planId: string, stepId: string, opts: { date?: st
 export function planDay(plan: PlanResponse, date: string, { extra = false }: { extra?: boolean } = {}): Promise<string | void> {
   const chapterId = currentChapter(plan)?.id;
   const key = planJobKey(plan.id, date);
-  return runJob(key, `在排${date === localDate(new Date()) ? "今天" : "明天"}要做的事`, async () => {
+  const c = getCopy(useStore.getState().language);
+  return runJob(key, c.jobs.planningDay(date === localDate(new Date())), async () => {
     let note: string | void = undefined;
     const latest = () => useStore.getState().plans.find((p) => p.id === plan.id);
     for (let round = 0; round < 6; round++) {
       const p = latest();
       if (!p || currentChapter(p)?.id !== chapterId) return;
-      const { tasks } = useStore.getState();
+      const { tasks, language } = useStore.getState();
+      const t = getCopy(language);
       const step = nextLeaves(p, tasks, extra ? 1 : freshBudget(p, tasks, date), { unsplitAsLeaf: Boolean(note) }).blocked;
       if (!step) break;
-      useJobs.setState((s) => ({ active: { ...s.active, [key]: `在把「${step.title}」拆到一小时以内` } }));
+      useJobs.setState((s) => ({ active: { ...s.active, [key]: t.jobs.splittingStep(step.title) } }));
       try {
         await splitStepAsync(p.id, step.id, { date, silent: true });
       } catch (e) {
         note = (e as Error).message.includes("OPENROUTER")
-          ? "没连上 AI，大块的关卡先原样放进清单。"
-          : "AI 这次没拆出来，大块的关卡先原样放进清单。";
+          ? t.jobs.noAiFallback
+          : t.jobs.splitFallback;
       }
     }
     const state = useStore.getState();
@@ -116,22 +120,24 @@ export function detailChapterAsync(planId: string, phaseId: string, mode: "open"
   const plan = state.plans.find((p) => p.id === planId);
   const phase = plan?.phases.find((p) => p.id === phaseId);
   if (!plan || !phase || (mode === "open" && phase.steps.length)) return Promise.resolve();
-  return runJob(chapterJobKey(planId), mode === "open" ? `在展开「${phase.title}」` : "在补关卡", async () => {
+  const c = getCopy(state.language);
+  return runJob(chapterJobKey(planId), mode === "open" ? c.jobs.openingChapter(phase.title) : c.jobs.extendingChapter, async () => {
     try {
-      const drafts = await fetchChapter(plan, phase, mode, useStore.getState().tasks, useStore.getState().language);
+      const drafts = await fetchChapter(plan, phase, mode, useStore.getState().tasks, useStore.getState().language, useStore.getState().aiSettings?.apiKey);
       const fresh = useStore.getState().plans.find((p) => p.id === planId);
       const freshPhase = fresh?.phases.find((p) => p.id === phaseId);
       if (!fresh || !freshPhase || (mode === "open" && freshPhase.steps.length)) return;
       useStore.getState().addCheckpoints(planId, phaseId, toSteps(drafts, localDate(new Date()), freshPhase.estimatedDays));
     } catch (e) {
-      coachSay(`${(e as Error).message}。可以手动加关卡。`);
+      coachSay(getCopy(useStore.getState().language).jobs.chapterFailed((e as Error).message));
     }
   });
 }
 
 /** Fetch a 5-minute kickoff action for a task and start its focus session if still eligible. */
 export function startFocusAsync(task: ScheduledTask, canStart: () => boolean = () => true): Promise<boolean> {
-  const { plans } = useStore.getState();
+  const { plans, language } = useStore.getState();
+  const c = getCopy(language);
   const plan = plans.find((p) => p.id === task.planId);
   const step = plan ? findPath(plan, task.stepId)?.path.at(-1) : undefined;
   const open = (action: string) => {
@@ -143,11 +149,11 @@ export function startFocusAsync(task: ScheduledTask, canStart: () => boolean = (
     return true;
   };
   if (step?.kickoff?.trim()) return Promise.resolve(open(step.kickoff));
-  const title = task.title || step?.title || "下一步";
+  const title = task.title || step?.title || c.jobs.nextStepFallback;
   const description = task.description || step?.description || "";
   return runJob(focusJobKey(task.id), title, async () => {
-    const action = await fetchFocusAction({ title, description, started: false })
-      .catch(() => "打开这项任务要用的材料，写下一条可以马上动手的具体步骤。");
+    const action = await fetchFocusAction({ title, description, started: false, language }, useStore.getState().aiSettings?.apiKey)
+      .catch(() => c.today.kickoffFallbackAction);
     return open(action);
   });
 }

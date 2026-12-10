@@ -1,22 +1,27 @@
 import type { Language, PlanResponse } from "./types";
+import { getCopy } from "@/lib/i18n";
+import { openRouterHeaders } from "@/lib/ai-settings";
+
 export async function generatePlan(
   goal: string,
   language: Language,
   onPartial: (plan: PlanResponse) => void,
   context?: string,
+  apiKey?: string,
 ) {
+  const err = getCopy(language).apiErrors;
   const response = await fetch("/api/goals", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...openRouterHeaders(apiKey) },
     body: JSON.stringify({ goal, language, context }),
     signal: AbortSignal.timeout(120_000),
   });
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
-    throw new Error(body.error || "生成失败");
+    throw new Error(body.error || err.generateFailed);
   }
   const reader = response.body?.getReader();
-  if (!reader) throw new Error("无法读取生成结果");
+  if (!reader) throw new Error(err.unreadableStream);
   const decoder = new TextDecoder();
   let buffer = "",
     result: PlanResponse | undefined;
@@ -40,6 +45,6 @@ export async function generatePlan(
   } finally {
     reader.releaseLock();
   }
-  if (!result) throw new Error("生成被中断，请重试");
+  if (!result) throw new Error(err.interrupted);
   return result;
 }

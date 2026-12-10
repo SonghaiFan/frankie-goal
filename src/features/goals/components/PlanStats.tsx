@@ -1,4 +1,5 @@
 import { isCleared, isHabit, walk } from "@/lib/days";
+import { getCopy } from "@/lib/i18n";
 import { effortMinutes, targetCount } from "@/lib/scheduler";
 import { useStore } from "@/lib/store";
 import { Difficulty, TaskType, type Language, type PlanResponse, type PlanStep } from "../types";
@@ -32,11 +33,11 @@ export function PlanStats({ plan, language }: { plan: PlanResponse; language: La
     .flatMap(phase => [...walk(phase.steps)].map(({ step }) => step))
     .filter(step => !step.children?.length);
   if (!steps.length) return null;
-  const en = language === "en";
+  const s = getCopy(language).plan.stats;
   const checkpoints = steps.filter(step => !isHabit(step));
   const done = checkpoints.filter(isCleared).length;
   const total = checkpoints.length;
-  const progressLabel = en ? "Checkpoints" : "关卡";
+  const progressLabel = s.checkpoints;
 
   const minutes = steps.reduce((sum, step) => sum + minutesPerRun(step) * plannedRuns(step), 0);
   // What is still open: nothing under a cleared step, and for a repeat only the runs not yet done.
@@ -48,7 +49,7 @@ export function PlanStats({ plan, language }: { plan: PlanResponse; language: La
   }, 0);
   const hours = (value: number) => Math.round(value / 6) / 10;
   const inHours = minutes >= 60;
-  const timeUnit = inHours ? (en ? "h" : "小时") : (en ? "min" : "分钟");
+  const timeUnit = inHours ? s.hoursUnit : s.minutesUnit;
   const time = (value: number) => inHours ? hours(value) : Math.round(value);
 
   const estimatedDays = plan.phases.filter(phase => phase.status !== "skipped")
@@ -57,7 +58,7 @@ export function PlanStats({ plan, language }: { plan: PlanResponse; language: La
   const habits = steps.length - total;
 
   return (
-    <section aria-label={en ? "Fact sheet" : "目标数字"} className="fact-sheet">
+    <section aria-label={s.sheetAria} className="fact-sheet">
       <dl className="facts">
         {total > 0 && (
           <Fact label={progressLabel} value={done} unit={`/ ${total}`}>
@@ -68,16 +69,16 @@ export function PlanStats({ plan, language }: { plan: PlanResponse; language: La
         )}
         {minutes > 0 && (
           // Later chapters are only broken down on arrival, so this counts what is on the page.
-          <Fact label={en ? "Effort left" : "还要投入"} value={time(left)} unit={timeUnit}
-            note={en ? `of ${time(minutes)} ${timeUnit} broken down` : `已拆出 ${time(minutes)} ${timeUnit}`} />
+          <Fact label={s.effortLeft} value={time(left)} unit={timeUnit}
+            note={s.ofBrokenDown(time(minutes), timeUnit)} />
         )}
         {estimatedDays > 0 && (
-          <Fact label={en ? "Timeline" : "周期"} value={estimatedDays} unit={en ? "days" : "天"}
-            note={en ? `${activeDays} active so far` : `动手了 ${activeDays} 天`} />
+          <Fact label={s.timeline} value={estimatedDays} unit={s.daysUnit}
+            note={s.activeDays(activeDays)} />
         )}
-        {habits > 0 && <Fact label={en ? "Repeats" : "重复练习"} value={habits} unit={en ? "" : "项"} />}
+        {habits > 0 && <Fact label={s.repeats} value={habits} unit={s.repeatsUnit} />}
       </dl>
-      <ul aria-label={en ? "Task mix" : "任务分布"} className="fact-legend">
+      <ul aria-label={s.taskMixAria} className="fact-legend">
         {[
           ...Object.values(TaskType).map((type) => ({
             key: type,

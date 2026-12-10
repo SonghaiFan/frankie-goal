@@ -1,4 +1,4 @@
-import { completeJson, errorResponse, isList, isText, stepDraftsSchema } from "@/features/goals/server/ai";
+import { completeJson, errorResponse, isList, isText, resolveOpenRouterApiKey, stepDraftsSchema } from "@/features/goals/server/ai";
 import { kickoffInstruction, taskClassification } from "@/features/goals/server/openrouter";
 import type { ChapterRequest } from "@/features/goals/day-client";
 import { MAX_GOAL_CONTEXT } from "@/features/goals/intake";
@@ -33,7 +33,13 @@ RECENT DAYS: ${JSON.stringify(body.history)}
 ${task}
 Each checkpoint: a short title naming the result, a one-line description, estimatedDuration as total focused effort ("3 小时"; anything over 1 hour is split into one-hour pieces later, when it is reached), frequency and times. A one-off checkpoint has frequency "" and times 0. Practice that must repeat is its own checkpoint with its cadence in words ("每周一次", "每天") and times = the total number of runs you judge necessary (e.g. 5); decide the number, the user will not adjust it.`;
   try {
-    const result = await completeJson<{ steps: unknown[] }>(`${prompt}\n${taskClassification}\n${kickoffInstruction}`, stepDraftsSchema, "chapter", request.signal);
+    const result = await completeJson<{ steps: unknown[] }>(
+      `${prompt}\n${taskClassification}\n${kickoffInstruction}`,
+      stepDraftsSchema,
+      "chapter",
+      request.signal,
+      { apiKey: resolveOpenRouterApiKey(request) },
+    );
     if (!Array.isArray(result.steps)) throw new Error("生成结果格式无效，请重试");
     return Response.json({ steps: result.steps });
   } catch (error) {

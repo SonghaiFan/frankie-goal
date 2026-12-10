@@ -4,7 +4,9 @@ import { Loader2 } from "lucide-react";
 import type { PlanResponse } from "@/features/goals/types";
 import { localDate } from "@/lib/goal-data";
 import { restDay } from "@/lib/days";
+import { getCopy } from "@/lib/i18n";
 import { planDay, planJobKey, useJobs } from "@/lib/jobs";
+import { useStore } from "@/lib/store";
 
 export { planDay };
 
@@ -13,6 +15,8 @@ export function AutoDay({ plan, date, label }: { plan: PlanResponse; date: strin
   const [note, setNote] = useState("");
   const [rest, setRest] = useState(() => restDay(plan, date));
   const status = useJobs((s) => s.active[planJobKey(plan.id, date)]);
+  const language = useStore((s) => s.language);
+  const c = getCopy(language).autoDay;
 
   useEffect(() => {
     if (rest) return;
@@ -25,14 +29,14 @@ export function AutoDay({ plan, date, label }: { plan: PlanResponse; date: strin
   if (rest) {
     return (
       <p className="text-sm text-muted-foreground">
-        {date === localDate(new Date()) ? "今天" : "明天"}是休息日，板子挂墙上。
-        <button onClick={() => setRest(false)} className="ml-2 font-semibold text-ink hover:underline">也排一点</button>
+        {c.restDay(date === localDate(new Date()))}
+        <button onClick={() => setRest(false)} className="ml-2 font-semibold text-ink hover:underline">{c.planAnyway}</button>
       </p>
     );
   }
   return (
     <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-      {note || <><Loader2 size={14} className="animate-spin" /> {status || `在排${label ?? "今天"}要做的事`}</>}
+      {note || <><Loader2 size={14} className="animate-spin" /> {status || c.planningFallback(label)}</>}
     </p>
   );
 }

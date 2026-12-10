@@ -4,7 +4,7 @@
  *  - ruleDates / targetCount / habitProgress: habits, which must be done in full
  * Days and chapters live in days.ts.
  */
-import type { PlanStep, Recurrence, WorkKind } from "../features/goals/types";
+import type { Language, PlanStep, Recurrence, WorkKind } from "../features/goals/types";
 import type { ScheduledTask } from "./goal-data";
 import { localDate, parseLocalDate } from "./goal-data.ts";
 
@@ -95,7 +95,18 @@ export function parseFrequency(text: string, minutes: number, start: string, unt
 }
 
 const WEEK_CN = ["日", "一", "二", "三", "四", "五", "六"];
-export function describeRule(r: Recurrence) {
+const WEEK_EN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+export function describeRule(r: Recurrence, language: Language = "zh") {
+  if (language === "en") {
+    const every =
+      r.every === "day"
+        ? r.interval && r.interval > 1 ? `Every ${r.interval}d` : "Daily"
+        : r.weekdays?.length
+          ? r.weekdays.map((d) => WEEK_EN[d]).join("/")
+          : `${r.timesPerPeriod ?? 1}x/${r.interval && r.interval > 1 ? `${r.interval}wk` : "wk"}`;
+    const end = r.count ? `${r.count} runs` : r.until ? `until ${r.until.slice(5).replace("-", "/")}` : "";
+    return [every, `${r.minutes}′`, end].filter(Boolean).join(" · ");
+  }
   const every =
     r.every === "day"
       ? r.interval && r.interval > 1 ? `每 ${r.interval} 天` : "每天"

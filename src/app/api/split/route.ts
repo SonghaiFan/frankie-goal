@@ -1,4 +1,4 @@
-import { completeJson, errorResponse, isList, isText, stepDraftsSchema } from "@/features/goals/server/ai";
+import { completeJson, errorResponse, isList, isText, resolveOpenRouterApiKey, stepDraftsSchema } from "@/features/goals/server/ai";
 import { kickoffInstruction, taskClassification } from "@/features/goals/server/openrouter";
 import type { SplitRequest } from "@/features/goals/day-client";
 import { MAX_GOAL_CONTEXT } from "@/features/goals/intake";
@@ -36,7 +36,13 @@ Rules:
 4. If the first piece is a start on something unfamiliar, make it a 10–20 minute start.
 5. One-off piece: frequency "" and times 0. Practice that must repeat (drill, review): frequency in words ("每天", "每周三次") and times = the total runs you judge necessary.`;
   try {
-    const result = await completeJson<{ steps: unknown[] }>(`${prompt}\n${taskClassification}\n${kickoffInstruction}`, stepDraftsSchema, "split", request.signal);
+    const result = await completeJson<{ steps: unknown[] }>(
+      `${prompt}\n${taskClassification}\n${kickoffInstruction}`,
+      stepDraftsSchema,
+      "split",
+      request.signal,
+      { apiKey: resolveOpenRouterApiKey(request) },
+    );
     if (!Array.isArray(result.steps) || !result.steps.length) throw new Error("没拆出来，请重试");
     return Response.json({ steps: result.steps });
   } catch (error) {

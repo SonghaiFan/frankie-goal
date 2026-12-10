@@ -3,6 +3,7 @@ import { ArrowDownRight, ChevronRight } from 'lucide-react';
 import { PlanStep, Language } from '../types';
 import { canBreakDown } from '@/lib/scheduler';
 import { isHabit } from '@/lib/days';
+import { getCopy } from '@/lib/i18n';
 import { TaskMarks } from './TaskMarks';
 
 interface PlanStepItemProps {
@@ -20,28 +21,19 @@ interface PlanStepItemProps {
   planned?: { label: string; done: boolean };
   /** Its next layer is unfolded beneath this row. */
   expanded?: boolean;
+  /** Brief editorial highlight when freshly created/updated by the coach. */
+  highlighted?: boolean;
   /** What unfolds beneath the row: the next layer, or its loading / error state. */
   detail?: React.ReactNode;
 }
 
-const translations = {
-  en: { decompose: "Break down", open: "Open breakdown of", close: "Fold", dig: "dig", steps: "steps" },
-  zh: { decompose: "拆解", open: "展开拆解", close: "收起", dig: "往下拆", steps: "步" },
-};
-
-/**
- * One action. Hierarchy instead of chrome: bold title, muted meta.
- * Breakable rows are the click target themselves; a chevron appears on hover.
- * The row is the anchor of its own breakdown: the next layer unfolds in place beneath it,
- * so the row, its neighbours and everything above stay where they are.
- */
-const PlanStepItem: React.FC<PlanStepItemProps> = ({ step, language, onBreakdown, disabled, child, action, muted, planned, expanded = false, detail }) => {
+const PlanStepItem: React.FC<PlanStepItemProps> = ({ step, language, onBreakdown, disabled, child, action, muted, planned, expanded = false, highlighted = false, detail }) => {
   const hasChild = Boolean(child);
-  const t = translations[language];
+  const t = getCopy(language).plan;
   // A step sized for one sitting can still open an existing breakdown.
   const canDig = canBreakDown(step);
   const interactive = (canDig || hasChild || expanded) && !(disabled && !expanded);
-  const duration = step.estimatedDuration && step.estimatedDuration !== '待估算' ? step.estimatedDuration : '';
+  const duration = step.estimatedDuration && step.estimatedDuration !== '待估算' && step.estimatedDuration !== 'TBD' ? step.estimatedDuration : '';
   const toggle = useRef<HTMLDivElement>(null);
   const region = useRef<HTMLDivElement>(null);
   const regionId = `step-detail-${step.id}`;
@@ -58,14 +50,14 @@ const PlanStepItem: React.FC<PlanStepItemProps> = ({ step, language, onBreakdown
 
   return (
     <li className="step-node">
-      <div className="step-row group relative -mx-3 flex flex-col sm:flex-row items-start gap-3 rounded-xl px-3 py-3 hover:bg-white/70" data-expanded={expanded ? "" : undefined}>
+      <div className="step-row group relative -mx-3 flex flex-col sm:flex-row items-start gap-3 rounded-xl px-3 py-3 hover:bg-white/70" data-step-id={step.id} data-expanded={expanded ? "" : undefined} data-reveal={highlighted ? "" : undefined}>
         <div
           ref={toggle}
           role={interactive ? 'button' : undefined}
           tabIndex={interactive ? 0 : undefined}
           aria-expanded={interactive ? expanded : undefined}
           aria-controls={interactive && kept ? regionId : undefined}
-          aria-label={interactive ? `${expanded ? t.close : hasChild ? t.open : t.decompose} ${step.title}` : undefined}
+          aria-label={interactive ? `${expanded ? t.stepClose : hasChild ? t.stepOpen : t.stepDecompose} ${step.title}` : undefined}
           onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && interactive) { e.preventDefault(); onBreakdown(step.id); } }}
           onClick={() => interactive && onBreakdown(step.id)}
           className={`flex w-full sm:w-auto flex-1 min-w-0 gap-3 ${interactive ? 'cursor-pointer' : ''}`}
@@ -75,7 +67,7 @@ const PlanStepItem: React.FC<PlanStepItemProps> = ({ step, language, onBreakdown
           <div className="flex items-baseline gap-2">
             <h3 className={`font-semibold leading-snug ${muted ? "text-muted-foreground line-through" : ""}`}>{step.title}</h3>
             {planned && (
-              <span title={planned.done ? "今天这部分已做完" : "已排进计划"}
+              <span title={planned.done ? t.plannedDoneTitle : t.plannedTitle}
                 className={`shrink-0 rounded-full px-1.5 text-[11px] font-bold ${planned.done ? "text-muted-foreground" : "bg-paddle-soft text-paddle"}`}>
                 {planned.label}{planned.done ? " ✓" : ""}
               </span>
@@ -85,12 +77,12 @@ const PlanStepItem: React.FC<PlanStepItemProps> = ({ step, language, onBreakdown
           {step.description && <p className="mt-0.5 text-sm leading-relaxed text-muted-foreground">{step.description}</p>}
           {step.rationale && (
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-              <span className="font-semibold">{language === "en" ? "Why this step: " : "为什么做这一步："}</span>{step.rationale}
+              <span className="font-semibold">{t.whyStepPrefix}</span>{step.rationale}
             </p>
           )}
           {step.kickoff?.trim() && (
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-              <span className="font-semibold">{language === "en" ? "5-minute kickoff: " : "5 分钟启动："}</span>{step.kickoff}
+              <span className="font-semibold">{t.kickoffPrefix}</span>{step.kickoff}
             </p>
           )}
           </div>
@@ -100,16 +92,16 @@ const PlanStepItem: React.FC<PlanStepItemProps> = ({ step, language, onBreakdown
           {action}
           {child ? (
             <button type="button" tabIndex={-1} onClick={() => interactive && onBreakdown(step.id)}
-              title={`${expanded ? t.close : t.open} ${step.title}`}
+              title={`${expanded ? t.stepClose : t.stepOpen} ${step.title}`}
               className="inline-flex items-center gap-1 rounded-full bg-paddle-soft px-2 py-0.5 text-xs font-bold tabular-nums text-paddle hover:bg-paddle hover:text-white">
-              {child.done > 0 ? `${child.done}/${child.steps}` : child.steps} {t.steps}
+              {child.done > 0 ? `${child.done}/${child.steps}` : child.steps} {t.stepsUnit}
               <ChevronRight size={13} className={`step-chevron ${expanded ? "rotate-90" : ""}`} />
             </button>
           ) : canDig && !disabled ? (
-            <button type="button" tabIndex={-1} onClick={() => onBreakdown(step.id)} title={t.dig}
+            <button type="button" tabIndex={-1} onClick={() => onBreakdown(step.id)} title={t.stepDig}
               className="inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-xs font-semibold text-ink/30 transition-colors group-hover:text-paddle">
               <ArrowDownRight size={14} />
-              <span className="hidden md:inline opacity-0 transition-opacity group-hover:opacity-100">{t.dig}</span>
+              <span className="hidden md:inline opacity-0 transition-opacity group-hover:opacity-100">{t.stepDig}</span>
             </button>
           ) : null}
         </div>

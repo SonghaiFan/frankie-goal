@@ -1,4 +1,5 @@
 import type { Language } from "./types";
+import type { WorkspaceMutationEffect } from "@/lib/mutation-hook";
 
 export const MAX_GOAL_LENGTH = 5000;
 export const MAX_GOAL_CONTEXT = 4000;
@@ -73,21 +74,25 @@ export async function askGoalCoach(
   messages: IntakeMessage[],
   language: Language,
   goal?: CoachGoal,
-  ai?: { model?: string; effort?: "low" | "medium" | "high" },
+  ai?: { model?: string; effort?: "low" | "medium" | "high"; apiKey?: string },
 ): Promise<IntakeReply> {
+  const apiKey = ai?.apiKey?.trim();
   const response = await fetch("/api/goal-coach", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      ...(apiKey ? { "X-OpenRouter-Key": apiKey } : {}),
+    },
     body: JSON.stringify({
       messages: messages.slice(-MAX_INTAKE_MESSAGES),
       language,
       goal,
-      ...(ai ? { ai } : {}),
+      ...(ai ? { ai: { model: ai.model, effort: ai.effort } } : {}),
     }),
     signal: AbortSignal.timeout(40_000),
   });
   const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.error || "教练暂时没回复，请重试。");
+  if (!response.ok) throw new Error(result.error || (language === "en" ? "Coach glitched for a second—don't slack off, send it again." : "教练这边卡了一下，别偷懒，再发一次。"));
   return result;
 }
 
@@ -99,7 +104,13 @@ export async function askLocalAgentCoach(params: {
   effort?: "low" | "medium" | "high";
   language: Language;
   contextHint?: string;
-}): Promise<{ reply: string; sessionId: string | null; workspaceUpdated: boolean }> {
+}): Promise<{
+  reply: string;
+  sessionId: string | null;
+  workspaceUpdated: boolean;
+  createdPlanIds?: string[];
+  lastEffect?: WorkspaceMutationEffect;
+}> {
   const response = await fetch("/api/local-agent", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -107,6 +118,6 @@ export async function askLocalAgentCoach(params: {
     signal: AbortSignal.timeout(130_000),
   });
   const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.error || "本地 Agent 暂时没回复，请重试。");
+  if (!response.ok) throw new Error(result.error || (params.language === "en" ? "Local agent didn't answer—try again." : "本地 Agent 没回上来，重试。"));
   return result;
 }

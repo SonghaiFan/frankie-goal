@@ -1,11 +1,13 @@
 import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { WorkspaceData } from "./goal-data";
+import type { WorkspaceMutationEffect } from "./mutation-hook";
 
 export interface WorkspaceFileSnapshot {
   version: 1;
   updatedAt: number;
   data: WorkspaceData;
+  lastEffect?: WorkspaceMutationEffect;
 }
 
 const EMPTY_WORKSPACE: WorkspaceData = {
@@ -25,6 +27,7 @@ export async function readWorkspaceFile(): Promise<{
   exists: boolean;
   updatedAt: number;
   data: WorkspaceData;
+  lastEffect?: WorkspaceMutationEffect;
 }> {
   const filePath = getWorkspaceFilePath();
   try {
@@ -42,6 +45,7 @@ export async function readWorkspaceFile(): Promise<{
         tasks: data.tasks,
         coachThreads: Array.isArray(data.coachThreads) ? data.coachThreads : [],
       },
+      ...(parsed.lastEffect && typeof parsed.lastEffect.id === "string" ? { lastEffect: parsed.lastEffect } : {}),
     };
   } catch {
     return { exists: false, updatedAt: 0, data: EMPTY_WORKSPACE };

@@ -7,13 +7,21 @@ export interface AiSettings {
   /** Empty string means use the provider's default model. */
   model: string;
   effort: ReasoningEffort;
+  /** Optional user-supplied OpenRouter API key (stored in browser localStorage only). */
+  apiKey?: string;
 }
 
 export const DEFAULT_AI_SETTINGS: AiSettings = {
   backend: "openrouter",
   model: "",
   effort: "low",
+  apiKey: "",
 };
+
+export function openRouterHeaders(apiKey?: string): Record<string, string> {
+  const key = apiKey?.trim();
+  return key ? { "X-OpenRouter-Key": key } : {};
+}
 
 export interface ModelPreset {
   value: string;
@@ -45,24 +53,24 @@ export const BACKEND_META: Record<
   codex: {
     label: "OpenAI Codex（本地订阅 + MCP）",
     shortLabel: "Codex",
-    description: "复用本机 codex 订阅，通过 MCP 直接读写目标，支持终端续聊",
+    description: "复用本机 codex 订阅，通过 MCP 直接读写目标",
     supportsEffort: true,
     models: [
       { value: "", label: "CLI 默认" },
-      { value: "gpt-5.4", label: "GPT-5.4" },
-      { value: "gpt-5.3-codex", label: "GPT-5.3 Codex" },
-      { value: "o3", label: "o3" },
+      { value: "gpt-6-luna", label: "GPT-6 Luna" },
+      { value: "gpt-5.6-luna", label: "GPT-5.6 Luna" },
     ],
   },
   gemini: {
-    label: "Gemini CLI（本地订阅 + MCP）",
+    label: "Gemini（Antigravity + MCP）",
     shortLabel: "Gemini",
-    description: "复用本机 gemini 订阅，通过 MCP 直接读写目标，支持终端续聊",
-    supportsEffort: false,
+    description: "通过本机 Antigravity（agy）登录态调用 Gemini 与 MCP",
+    supportsEffort: true,
     models: [
       { value: "", label: "CLI 默认" },
-      { value: "gemini-2.5-pro", label: "Gemini 2.5 Pro" },
-      { value: "gemini-2.5-flash", label: "Gemini 2.5 Flash" },
+      { value: "gemini-4-neon", label: "Gemini 4 Neon" },
+      { value: "gemini-4-carbon", label: "Gemini 4 Carbon" },
+      { value: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen" },
     ],
   },
   openrouter: {
@@ -84,6 +92,34 @@ export const EFFORT_OPTIONS: { value: ReasoningEffort; label: string; hint: stri
   { value: "medium", label: "中", hint: "速度与质量平衡" },
   { value: "high", label: "高", hint: "深度思考" },
 ];
+
+export interface LocalProviderSetup {
+  installCmd: string;
+  loginCmd: string;
+  docsUrl: string;
+  docsLabel: string;
+}
+
+export const LOCAL_PROVIDER_SETUP: Record<LocalAgentProvider, LocalProviderSetup> = {
+  claude: {
+    installCmd: "curl -fsSL https://claude.ai/install.sh | bash",
+    loginCmd: "claude",
+    docsUrl: "https://docs.anthropic.com/en/docs/claude-code",
+    docsLabel: "claude.ai/code",
+  },
+  codex: {
+    installCmd: "npm install -g @openai/codex",
+    loginCmd: "codex login",
+    docsUrl: "https://github.com/openai/codex",
+    docsLabel: "openai/codex",
+  },
+  gemini: {
+    installCmd: "curl -fsSL https://antigravity.google/install.sh | bash",
+    loginCmd: "agy login",
+    docsUrl: "https://antigravity.google",
+    docsLabel: "antigravity.google",
+  },
+};
 
 export function isLocalBackend(backend: AiBackend): backend is LocalAgentProvider {
   return backend === "claude" || backend === "codex" || backend === "gemini";
