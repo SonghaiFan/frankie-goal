@@ -1,72 +1,108 @@
-<h1 align="center"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/brand/icon-dark.svg"><img src=".github/brand/icon-light.svg" width="56" height="56" alt=""></picture><br>Frankie Goal</h1>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/brand/icon-dark.svg">
+    <img src=".github/brand/icon-light.svg" width="56" height="56" alt="">
+  </picture><br>
+  Frankie Goal
+</h1>
 
-<p align="center"><b>Break what you want to do into actions, then make room to start each day.</b></p>
+<p align="center"><b>Stop talking. Lock it in—break goals into chapters, then face today's card.</b></p>
 
-<p align="center">把想做的事拆成行动，再为每天留出可以开始的时间。</p>
+<p align="center">别光想了，把目标拍板下来——拆成章节与原子步骤，每天只盯眼前这一张清单。</p>
 
-<p align="center"><a href="https://frankie-goal.vercel.app">Open app / 打开应用</a> · <a href="docs/guide.md">Guide / 指南</a> · <a href="https://github.com/SonghaiFan/frankie-goal/issues">Issues</a></p>
+<p align="center">
+  <a href="https://frankie-goal.vercel.app">Open app / 打开应用</a> ·
+  <a href="https://github.com/SonghaiFan/frankie-goal/releases/latest">Download macOS / 下载桌面端</a> ·
+  <a href="docs/guide.md">Guide / 指南</a> ·
+  <a href="https://github.com/SonghaiFan/frankie-goal/issues">Issues</a>
+</p>
 
-<p align="center"><img src="docs/readme/assets/current-mobile.png" width="320" alt="Frankie Goal — actual application interface"></p>
+<p align="center">
+  <img src="docs/readme/assets/hero-preview.png" width="880" alt="Frankie Goal — macOS desktop Today board with half-length Red Paddle Coach and mobile welcome screen">
+</p>
 
-## Quick Start / 本地运行
+## What it does / 核心体验
 
-Requires Node.js 22.18+ or Node.js 24+ (for native TypeScript test execution). Manual goal management, daily planning, and JSON backups work without an API key; AI decomposition uses server-side OpenRouter credentials.
+- **Chapters, not endless lists / 分章推进，而非堆砌清单**：Talk out a goal with the Red Paddle Coach to break it into 3–6 chapters with clear pass criteria. Only the current chapter expands into atomic steps (≤ 1 hour); later chapters stay locked until you pass inspection.
+- **Today board & 5-minute kickoffs / 今日看板与 5 分钟起步**：Each scheduled goal feeds today's list automatically—unfinished one-offs carry forward, recurring drills keep their own schedule, and every task starts with a 5-minute kickoff timer.
+- **Local AI subscriptions + 4-tool CRUD MCP / 本机订阅 AI 与轻量化 MCP**：On macOS Desktop or local dev, connect **Claude Code**, **OpenAI Codex**, or **Gemini Antigravity** directly to the coach via the built-in 4-tool MCP server (`read`, `create`, `update`, `delete`). Whenever the coach updates your plan, the app steps back to half-length mode, switches to the affected board, unfolds the changed chapter, and highlights the update.
+- **Online Web (BYOK) & Bilingual / 网页端自带 Key 与中英双语**：Use the hosted web app with your own OpenRouter API key (`sk-or-v1-...`)—stored strictly in browser `localStorage`, never written to workspace files or exports. Switch between **English** and **中文** anytime, or work manually with zero API key.
 
-需要 Node.js 22.18+ 或 Node.js 24+（用于原生 TypeScript 测试运行）。手动目标管理、每日规划与 JSON 备份无需 API key；启用 AI 拆解与规划需配置服务端 OpenRouter 凭据。
+<p align="center">
+  <img src="docs/readme/assets/preview-workspace.png" width="880" alt="Frankie Goal — Chapter Path breakdown and Local AI / OpenRouter BYOK settings panel">
+</p>
+
+## Download & Run / 下载与运行
+
+### 1. macOS Desktop App (Tauri 2) / 桌面端下载
+
+Download the latest Apple Silicon `.dmg` from [GitHub Releases](https://github.com/SonghaiFan/frankie-goal/releases/latest) and drag **Frankie Goal** into `Applications`. The desktop bundle embeds the local runtime and MCP server so you can use your existing **Claude Code**, **Codex**, or **Gemini** CLI subscriptions directly—open **Settings → Setup guide** for 3-step onboarding and a 1-click connection test.
+
+从 [GitHub Releases](https://github.com/SonghaiFan/frankie-goal/releases/latest) 下载最新 Apple Silicon `.dmg` 并拖入「应用程序」。桌面端内置本地服务与 MCP，可直接复用本机 **Claude Code**、**Codex** 或 **Gemini** 订阅——在右上角「设置 → 配置引导」里可一键复制安装命令并测试连通性。
+
+> [!NOTE]
+> The current `.dmg` is not Apple-notarized yet. If macOS Gatekeeper warns on first launch, right-click the app and choose **Open**, or run:
+> ```sh
+> xattr -cr "/Applications/Frankie Goal.app"
+> ```
+
+### 2. Web Version (BYOK) / 网页端在线使用
+
+Open [frankie-goal.vercel.app](https://frankie-goal.vercel.app). Click the top-right **Settings** pill → **Built-in API** and paste your own [OpenRouter API key](https://openrouter.ai/keys) to enable AI coaching online (the key stays in your browser's `localStorage` only). Manual goal tracking, chapters, today's list, and JSON conversation export/import work without any key.
+
+打开 [frankie-goal.vercel.app](https://frankie-goal.vercel.app)，点右上角「设置 → 内置 API」填入自己的 [OpenRouter API Key](https://openrouter.ai/keys) 即可在线启用 AI 教练（密钥仅存当前浏览器 `localStorage`，不落盘也不导出）。不填 Key 也可完整使用手动拆解、每日看板与 JSON 备份。
+
+### 3. Run Locally / 本地开发运行
+
+Requires **Node.js 22.18+** (or 24+) and npm. Building the desktop app additionally requires Rust and Xcode Command Line Tools.
+
+需要 **Node.js 22.18+**（或 24+）与 npm；如需打包桌面端，还需安装 Rust 与 Xcode 命令行工具。
 
 ```sh
 git clone https://github.com/SonghaiFan/frankie-goal.git
 cd frankie-goal
 npm ci
-cp .env.example .env.local
+cp .env.example .env.local   # optional: server-side OPENROUTER_API_KEY
 npm run dev
 ```
 
-Set the optional server-side `OPENROUTER_API_KEY` from `.env.example`. Goal decomposition and planning use `OPENROUTER_MODEL`, which defaults to `google/gemini-3.1-pro-preview` and requires structured outputs. Goal clarification, follow-up questions, and the small kickoff action use Gemini 3.1 Flash-Lite. Open `http://localhost:3000`.
+Open `http://localhost:3000`. Run `npm run desktop:dev` to launch the Tauri 2 desktop window against the local server.
 
-`OPENROUTER_API_KEY` 可在服务端配置，参考 `.env.example`。目标拆解与计划制定使用 `OPENROUTER_MODEL`，默认是支持结构化输出的 `google/gemini-3.1-pro-preview`。目标澄清、追问和最小启动动作使用 Gemini 3.1 Flash-Lite。启动后打开 `http://localhost:3000`。
-
-## Planning a day / 安排今天
-
-Choose work from the current chapter of a goal. Daily items retain their links to the original checkpoints, so progress on today’s list also updates the plan. Unfinished one-off work can carry forward while recurring practice keeps its own schedule.
-
-按每日可用精力，从当前章节选取尚未完成的小步骤。任务记录保存在当前浏览器，可以导出 JSON 备份；需要重新拆解目标时可调用 AI 规划。
-
-[Planning model / 规划模型](docs/planning-model.md)
+启动后打开 `http://localhost:3000`；运行 `npm run desktop:dev` 可直接启动 Tauri 2 桌面端窗口。
 
 ## Architecture & Structure / 技术栈与目录结构
 
-Built with Next.js (App Router), React, TypeScript, Tailwind CSS, Zustand, date-fns, lucide-react and sonner.
+Built with **Next.js 15** (App Router), **React 18**, **TypeScript**, **Tailwind CSS**, **Zustand**, **Tauri 2**, and a standalone **MCP** server (`mcp/server.mts`).
 
-采用 Next.js（App Router）、React、TypeScript、Tailwind CSS、Zustand、date-fns、lucide-react 与 sonner 构建。
+采用 **Next.js 15**（App Router）、**React 18**、**TypeScript**、**Tailwind CSS**、**Zustand**、**Tauri 2** 与独立的 **MCP** 服务（`mcp/server.mts`）构建。
 
-- `src/app/` — App Router pages (`/` goals, `/plan` plan) and server API routes (`api/goals`, `api/split`, `api/chapter`).<br>`src/app/` — App Router 页面（目标、计划）与服务端 API 路由（分章拆解、关卡拆分、展开章节）。
-- `src/components/` — Core components (`ChapterPath`, `AutoDay`, `StepLayer`, `DayList`, `NextAction`, `History`, `DataControls`) and `ui/` primitives.<br>`src/components/` — 核心组件与 `ui/` 基础组件。
-- `src/features/` — Goal types, AI generation and API clients.<br>`src/features/` — 目标类型、AI 生成与接口调用。
-- `src/lib/` — Chapters and days, repeat rules, JSON backup validation and the store.<br>`src/lib/` — 章节与每日清单、重复规则、备份校验与数据仓库。
-- `tests/` & `docs/` — Node TypeScript unit tests (`days`, `scheduler`, `defaults`, `next-action`, `goal-data`, `openrouter`), [project guide](docs/guide.md), and `site/` Pages generator.<br>`tests/` 与 `docs/` — Node TypeScript 单元测试、[项目指南](docs/guide.md)与 `site/` 介绍页生成脚本。
+- `src/app/` — App Router pages (`/`, `/plan`) and API routes (`api/goals`, `api/goal-coach`, `api/chapter`, `api/split`, `api/focus`, `api/local-agent`, `api/workspace`).
+- `src/components/` — Workspace & coach UI (`CoachWidget`, `GoalIntake`, `TodayBoard`, `ChapterPath`, `AiSettingsButton`, `AppNavigation`, `WorkspaceSync`, `History`).
+- `src/features/goals/` — Goal types, streaming OpenRouter client (`X-OpenRouter-Key` + env fallback), and prompt builders.
+- `src/lib/` — Scheduling engine (`days.ts`, `scheduler.ts`), bilingual dictionary (`i18n.ts`), post-mutation reveal hook (`mutation-hook.ts`), local workspace sync (`workspace-file.ts`), and Zustand store (`store.ts`).
+- `mcp/server.mts` — Lightweight 4-tool CRUD MCP server (`read`, `create`, `update`, `delete`) over `plan`, `chapter`, `step`, and `task`.
+- `src-tauri/` — Tauri 2 macOS desktop shell, standalone Next.js sidecar launcher, and Apple Icon Composer `Assets.car`.
+- `tests/` & `docs/` — 48 Node native TypeScript unit tests, [project guide](docs/guide.md), [planning model](docs/planning-model.md), and [branding notes](docs/branding.md).
 
-## Development & Testing / 开发与测试
+## Commands / 常用命令
 
-| Command / 命令 | Script / 实际脚本 | Description / 说明 |
-| --- | --- | --- |
-| `npm run dev` | `next dev` | Start Next.js development server at `http://localhost:3000` / 启动本地开发服务器 |
-| `npm run typecheck` | `tsc --noEmit` | Run TypeScript type checking / 执行 TypeScript 类型检查 |
-| `npm test` | `node --experimental-strip-types --test tests/*.test.ts` | Run unit tests with Node native test runner / 使用 Node 原生测试运行器执行单元测试 |
-| `npm run build` | `next build` | Build the production Next.js application / 构建生产版本 |
-| `npm start` | `next start` | Serve the production build locally / 启动生产服务 |
+| Command / 命令 | Description / 说明 |
+| --- | --- |
+| `npm run dev` | Start Next.js dev server at `http://localhost:3000` / 启动本地开发服务 |
+| `npm run desktop:dev` | Run the Tauri 2 desktop app in development / 启动 Tauri 2 桌面端开发模式 |
+| `npm run desktop:build` | Build standalone server + macOS `.app` and `.dmg` / 打包 macOS 桌面端安装包 |
+| `npm run typecheck` | Run TypeScript type checking (`tsc --noEmit`) / 执行类型检查 |
+| `npm test` | Run all 48 unit tests with Node native test runner / 运行全部单元测试 |
+| `npm run build` | Build production Next.js standalone bundle / 构建 Next.js 生产版本 |
+| `npm run icons:sync` | Regenerate web, PWA, GitHub & Tauri icons from master vector / 同步全平台品牌图标 |
 
-## Contributing / 参与贡献
+## Contributing & License / 参与贡献与许可
 
-1. Fork this repository and create a branch from `main`.<br>Fork 本仓库并从 `main` 创建开发分支。
-2. Verify changes with `npm run typecheck`, `npm test`, and `npm run build`.<br>提交前运行 `npm run typecheck`、`npm test` 与 `npm run build` 验证。
-3. Open a pull request describing the change, data migration impact (if any), and verification steps.<br>发起 Pull Request，说明改动内容、数据迁移影响（如有）与验证步骤。
-
-## License / 许可证
+1. Fork this repository and create a branch from `main`.
+2. Verify changes with `npm run typecheck`, `npm test`, and `npm run build`.
+3. Open a pull request describing the change and verification steps.
 
 Original code is licensed under the [MIT License](LICENSE). Third-party assets retain their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-
-原创代码采用 [MIT 许可证](LICENSE)。第三方素材保留各自许可，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ---
 

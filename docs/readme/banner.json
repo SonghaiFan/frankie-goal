@@ -1,6 +1,6 @@
 {
   "title": "Goal",
-  "tagline": "Turn a goal into the next action.",
+  "tagline": "Stop talking. Lock it in.",
   "category": "Planning / Daily action",
   "layout": "screenshot",
   "assets": [
@@ -8,14 +8,14 @@
       "src": "assets/ui.png",
       "fit": "contain",
       "crop": [
-        222,
-        100,
-        1298,
-        486
+        0,
+        0,
+        2320,
+        1560
       ],
       "source_size": [
-        1708,
-        1245
+        2320,
+        1560
       ]
     }
   ],
@@ -24,8 +24,8 @@
     {
       "file": "assets/ui.png",
       "kind": "current local app screenshot",
-      "note": "Current empty goal archive and manual/AI goal entry form; no model request.",
-      "captured_on": "2026-11-05"
+      "note": "Today board with half-length Red Paddle Coach, thought pills, and local AI indicator using sample workspace data.",
+      "captured_on": "2026-12-14"
     }
   ],
   "icon": "assets/icon.svg"

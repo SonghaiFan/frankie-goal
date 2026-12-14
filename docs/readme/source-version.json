@@ -1,14 +1,32 @@
 {
   "repository": "frankie-goal",
-  "source_commit": "2c78937ed64e17515c7e780d5fdd8622c836d6ab",
-  "captured_on": "2026-11-05",
-  "source_state": "Current local working tree; existing uncommitted app edits were included where present.",
+  "source_commit": "2ce570d",
+  "captured_on": "2026-12-14",
+  "source_state": "v0.1.0 release build captured against isolated sample workspace data.",
   "materials": [
+    {
+      "file": "assets/hero-preview.png",
+      "kind": "composed desktop + mobile hero preview",
+      "note": "Live 2x Today board with half-length Red Paddle Coach + mobile first-launch welcome screen.",
+      "captured_on": "2026-12-14"
+    },
+    {
+      "file": "assets/preview-workspace.png",
+      "kind": "composed 2-panel feature preview",
+      "note": "Live 2x Chapter Path view + open Settings popover showing local CLI (MCP) and OpenRouter options.",
+      "captured_on": "2026-12-14"
+    },
     {
       "file": "assets/ui.png",
       "kind": "current local app screenshot",
-      "note": "Current empty goal archive and manual/AI goal entry form; no model request.",
-      "captured_on": "2026-11-05"
+      "note": "Today board with half-length Red Paddle Coach, thought pills, and local AI indicator using sample workspace data.",
+      "captured_on": "2026-12-14"
+    },
+    {
+      "file": "assets/current-mobile.png",
+      "kind": "current mobile app screenshot",
+      "note": "First-launch mobile welcome screen with Red Paddle Coach and goal composer.",
+      "captured_on": "2026-12-14"
     }
   ]
 }
