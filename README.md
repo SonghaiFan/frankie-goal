@@ -34,17 +34,11 @@
 
 ## Download & Run / 下载与运行
 
-### 1. macOS Desktop App (Tauri 2) / 桌面端下载
+### 1. macOS Desktop App (Tauri 2 · Apple-Notarized) / 桌面端下载（已通过苹果公证）
 
-Download the latest Apple Silicon `.dmg` from [GitHub Releases](https://github.com/SonghaiFan/frankie-goal/releases/latest) and drag **Frankie Goal** into `Applications`. The desktop bundle embeds the local runtime and MCP server so you can use your existing **Claude Code**, **Codex**, or **Gemini** CLI subscriptions directly—open **Settings → Setup guide** for 3-step onboarding and a 1-click connection test.
+Download the latest Apple-notarized Apple Silicon `.dmg` from [GitHub Releases](https://github.com/SonghaiFan/frankie-goal/releases/latest) and drag **Frankie Goal** into `Applications`—signed with Developer ID and notarized by Apple so macOS Gatekeeper opens it directly with no workaround. The desktop bundle embeds the local runtime and MCP server so you can use your existing **Claude Code**, **Codex**, or **Gemini** CLI subscriptions directly—open **Settings → Setup guide** for 3-step onboarding and a 1-click connection test.
 
-从 [GitHub Releases](https://github.com/SonghaiFan/frankie-goal/releases/latest) 下载最新 Apple Silicon `.dmg` 并拖入「应用程序」。桌面端内置本地服务与 MCP，可直接复用本机 **Claude Code**、**Codex** 或 **Gemini** 订阅——在右上角「设置 → 配置引导」里可一键复制安装命令并测试连通性。
-
-> [!NOTE]
-> The current `.dmg` is not Apple-notarized yet. If macOS Gatekeeper warns on first launch, right-click the app and choose **Open**, or run:
-> ```sh
-> xattr -cr "/Applications/Frankie Goal.app"
-> ```
+从 [GitHub Releases](https://github.com/SonghaiFan/frankie-goal/releases/latest) 下载最新已通过 **Apple 公证（Notarized Developer ID）** 的 Apple Silicon `.dmg`，拖入「应用程序」即可直接打开，无需手动解除 Gatekeeper 拦截。桌面端内置本地服务与 MCP，可直接复用本机 **Claude Code**、**Codex** 或 **Gemini** 订阅——在右上角「设置 → 配置引导」里可一键复制安装命令并测试连通性。
 
 ### 2. Web Version (BYOK) / 网页端在线使用
 
@@ -91,6 +85,7 @@ Built with **Next.js 15** (App Router), **React 18**, **TypeScript**, **Tailwind
 | `npm run dev` | Start Next.js dev server at `http://localhost:3000` / 启动本地开发服务 |
 | `npm run desktop:dev` | Run the Tauri 2 desktop app in development / 启动 Tauri 2 桌面端开发模式 |
 | `npm run desktop:build` | Build standalone server + macOS `.app` and `.dmg` / 打包 macOS 桌面端安装包 |
+| `npm run desktop:notarize` | Sign with Developer ID, Apple-notarize, and staple `.app` & `.dmg` / 签名、苹果公证并装订安装包 |
 | `npm run typecheck` | Run TypeScript type checking (`tsc --noEmit`) / 执行类型检查 |
 | `npm test` | Run all 48 unit tests with Node native test runner / 运行全部单元测试 |
 | `npm run build` | Build production Next.js standalone bundle / 构建 Next.js 生产版本 |
