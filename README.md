@@ -11,7 +11,7 @@
 <p align="center">别光想了，把目标拍板下来——拆成章节与原子步骤，每天只盯眼前这一张清单。</p>
 
 <p align="center">
-  <a href="https://frankie-goal.vercel.app">Open app / 打开应用</a> ·
+  <a href="https://goal.songhai.site">Open app / 打开应用</a> ·
   <a href="https://github.com/SonghaiFan/frankie-goal/releases/latest">Download macOS / 下载桌面端</a> ·
   <a href="docs/guide.md">Guide / 指南</a> ·
   <a href="https://github.com/SonghaiFan/frankie-goal/issues">Issues</a>
@@ -42,9 +42,9 @@ Download the latest Apple-notarized Apple Silicon `.dmg` from [GitHub Releases](
 
 ### 2. Web Version (BYOK) / 网页端在线使用
 
-Open [frankie-goal.vercel.app](https://frankie-goal.vercel.app). Click the top-right **Settings** pill → **Built-in API** and paste your own [OpenRouter API key](https://openrouter.ai/keys) to enable AI coaching online (the key stays in your browser's `localStorage` only). Manual goal tracking, chapters, today's list, and JSON conversation export/import work without any key.
+Open [goal.songhai.site](https://goal.songhai.site). Click the top-right **Settings** pill → **Built-in API** and paste your own [OpenRouter API key](https://openrouter.ai/keys) to enable AI coaching online (the key stays in your browser's `localStorage` only). Manual goal tracking, chapters, today's list, and JSON conversation export/import work without any key.
 
-打开 [frankie-goal.vercel.app](https://frankie-goal.vercel.app)，点右上角「设置 → 内置 API」填入自己的 [OpenRouter API Key](https://openrouter.ai/keys) 即可在线启用 AI 教练（密钥仅存当前浏览器 `localStorage`，不落盘也不导出）。不填 Key 也可完整使用手动拆解、每日看板与 JSON 备份。
+打开 [goal.songhai.site](https://goal.songhai.site)，点右上角「设置 → 内置 API」填入自己的 [OpenRouter API Key](https://openrouter.ai/keys) 即可在线启用 AI 教练（密钥仅存当前浏览器 `localStorage`，不落盘也不导出）。不填 Key 也可完整使用手动拆解、每日看板与 JSON 备份。
 
 ### 3. Run Locally / 本地开发运行
 

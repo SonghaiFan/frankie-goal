@@ -46,7 +46,6 @@ next-env.d.ts
 /.playwright-cli/
 
 # Standalone introduction build
-/_site/
 
 # Local workspace data for MCP sync
 /data/
@@ -56,6 +55,3 @@ next-env.d.ts
 /src-tauri/target/
 /src-tauri/gen/
 /src-tauri/resources/server/
-
-
-
