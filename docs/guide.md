@@ -65,4 +65,3 @@ npm run build
 npm start
 ```
 
-Banner sources and update instructions: [README artwork](readme/README.md).
