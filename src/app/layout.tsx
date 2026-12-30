@@ -2,9 +2,7 @@ import type { Metadata } from "next";
 import { Noto_Sans, Noto_Sans_SC } from "next/font/google";
 import "./globals.css";
 import { Suspense } from "react";
-import { AppNavigation } from "@/components/AppNavigation";
-import { CoachWidget } from "@/components/CoachWidget";
-import { WorkspaceSync } from "@/components/WorkspaceSync";
+import { WorkspaceShell } from "@/components/WorkspaceShell";
 
 const notoSans = Noto_Sans({
   subsets: ["latin"],
@@ -37,17 +35,9 @@ export default function RootLayout({
   return (
     <html lang="zh-CN" className={`${notoSans.variable} ${notoSansSC.variable}`}>
       <body className="app-shell">
-        {/* Shared by every route, so the masthead and its tab indicator stay one object across Goals ↔ Plan. */}
-        <WorkspaceSync />
-        <Suspense fallback={null}><AppNavigation /></Suspense>
-        <Suspense fallback={null}>{children}</Suspense>
-        <Suspense fallback={null}><CoachWidget /></Suspense>
-        <footer className="app-footer app-frame">
-          <a className="cards-link" href="https://cards.songhai.site/marketing/" target="_blank" rel="noopener noreferrer">
-            Frankie Cards <span aria-hidden="true">↗</span>
-          </a>
-          <a href="https://github.com/SonghaiFan">Made by Songhai Fan</a>
-        </footer>
+        <WorkspaceShell>
+          <Suspense fallback={null}>{children}</Suspense>
+        </WorkspaceShell>
       </body>
     </html>
   );

@@ -22,9 +22,6 @@ export function AppNavigation() {
   const c = getCopy(language);
 
   useEffect(() => { reconcileToday(); setMounted(true); }, [reconcileToday]);
-  useEffect(() => {
-    document.documentElement.lang = language === "en" ? "en" : "zh-CN";
-  }, [language]);
   if (!mounted) return null;
 
   const onStage = mode === "stage";

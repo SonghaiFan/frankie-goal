@@ -176,23 +176,6 @@ html { scroll-padding-bottom: var(--coach-reserve, 0px); }
 }
 /* Byline appears only on the initial welcome / start-a-goal screen. */
 body:has(.coach-widget[data-home]) .app-footer { display: block; }
-.app-footer .cards-link {
-  display: inline-flex;
-  align-items: center;
-  gap: .25rem;
-  margin-right: .65rem;
-  padding: .25rem .45rem;
-  border: 1px solid hsl(var(--border));
-  border-radius: .5rem;
-  color: var(--ink);
-  vertical-align: middle;
-}
-.app-footer .cards-link::before {
-  content: "";
-  width: 1.1rem;
-  height: 1rem;
-  background: url("/frankie-cards-symbol.svg") center / contain no-repeat;
-}
 .app-footer a:hover { color: var(--ink); }
 
 :where(main, .app-masthead, .app-footer) :where(a, button, summary, [tabindex]):focus-visible {
@@ -750,9 +733,6 @@ body:has(.coach-widget[data-mode="stage"]) main .task-start-screen[open] { visib
   inline-size: var(--new-stage); max-block-size: none;
   display: flex; flex-direction: column; justify-content: flex-start;
   pointer-events: none;
-}
-.coach-widget[data-mode="stage"][data-new][data-home] .coach-stack {
-  bottom: calc(3rem + max(.5rem, env(safe-area-inset-bottom)) + var(--coach-keyboard, 0px));
 }
 .coach-widget[data-mode="stage"][data-new] .coach-panel {
   flex: 1 1 auto; min-block-size: 0; pointer-events: none;
