@@ -43,6 +43,9 @@ export default function RootLayout({
         <Suspense fallback={null}>{children}</Suspense>
         <Suspense fallback={null}><CoachWidget /></Suspense>
         <footer className="app-footer app-frame">
+          <a className="cards-link" href="https://cards.songhai.site/marketing/" target="_blank" rel="noopener noreferrer">
+            Frankie Cards <span aria-hidden="true">↗</span>
+          </a>
           <a href="https://github.com/SonghaiFan">Made by Songhai Fan</a>
         </footer>
       </body>
