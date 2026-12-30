@@ -751,6 +751,9 @@ body:has(.coach-widget[data-mode="stage"]) main .task-start-screen[open] { visib
   display: flex; flex-direction: column; justify-content: flex-start;
   pointer-events: none;
 }
+.coach-widget[data-mode="stage"][data-new][data-home] .coach-stack {
+  bottom: calc(3rem + max(.5rem, env(safe-area-inset-bottom)) + var(--coach-keyboard, 0px));
+}
 .coach-widget[data-mode="stage"][data-new] .coach-panel {
   flex: 1 1 auto; min-block-size: 0; pointer-events: none;
 }
