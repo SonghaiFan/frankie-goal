@@ -2,7 +2,9 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowUpRight, ChevronLeft } from "lucide-react";
+import Script from "next/script";
+import { createElement } from "react";
+import { ChevronLeft } from "lucide-react";
 import { useStore } from "@/lib/store";
 
 export default function AboutPage() {
@@ -20,16 +22,9 @@ export default function AboutPage() {
       </p>
       <a className="mt-5 inline-block text-sm hover:underline" href="https://github.com/SonghaiFan">Made by Songhai Fan</a>
       <section className="mt-12 border-t pt-6">
-        <h2 className="mb-4 text-sm font-medium">{en ? "More from Frankie" : "Frankie 系列"}</h2>
-        <a href="https://cards.songhai.site/marketing/" target="_blank" rel="noopener noreferrer"
-          className="flex items-center gap-4 rounded-xl border bg-white/60 p-4 hover:bg-white">
-          <Image src="/frankie-cards-symbol.svg" width={38} height={38} alt="" />
-          <span>
-            <strong>Frankie Cards</strong>
-            <span className="mt-1 block text-sm">{en ? "Draw a card to start a conversation." : "抽一张话题卡，和身边的人聊一会儿。"}</span>
-          </span>
-          <ArrowUpRight className="ml-auto shrink-0" size={18} aria-hidden />
-        </a>
+        <h2 className="text-lg font-semibold">{en ? "More from Frankie" : "更多 Frankie 产品"}</h2>
+        {createElement("frankie-series")}
+        <Script src="/frankie-series.js" type="module" />
       </section>
     </main>
   );

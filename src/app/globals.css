@@ -1209,3 +1209,24 @@ body:has(.coach-widget[data-mode="stage"]) main .task-start-screen[open] { visib
   border-radius: .5rem;
   animation: reveal-flash 2.2s ease-out both;
 }
+
+frankie-series {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: .5rem;
+  margin-top: 1rem;
+}
+frankie-series a {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  padding: .75rem;
+  border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+  border-radius: .75rem;
+  font-size: .875rem;
+  line-height: 1.4;
+  color: inherit;
+  text-decoration: none;
+}
+frankie-series img { flex: none; width: 30px; height: 30px; }
+frankie-series a:hover { background: color-mix(in srgb, currentColor 5%, transparent); }
