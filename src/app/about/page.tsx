@@ -2,8 +2,6 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import Script from "next/script";
-import { createElement } from "react";
 import { ChevronLeft } from "lucide-react";
 import { useStore } from "@/lib/store";
 
@@ -21,11 +19,16 @@ export default function AboutPage() {
           : "把目标拆成小步骤，为每一步安排时间，选出今天要做的事。"}
       </p>
       <a className="mt-5 inline-block text-sm hover:underline" href="https://github.com/SonghaiFan">Made by Songhai Fan</a>
-      <section className="mt-12 border-t pt-6">
-        <h2 className="text-lg font-semibold">{en ? "More from Frankie" : "更多 Frankie 产品"}</h2>
-        {createElement("frankie-series")}
-        <Script src="/frankie-series.js" type="module" />
-      </section>
+      <a className="series-link" href={en ? "https://one.songhai.site/?lang=en#apps" : "https://one.songhai.site/?lang=zh#apps"} target="_blank" rel="noopener noreferrer" title="Frankie One">
+        <span className="series-stack" aria-hidden="true">
+          <Image unoptimized src="/series/frankie-dictionary.png" width="32" height="32" alt="" />
+          <Image unoptimized src="/series/frankie-mbti.png" width="32" height="32" alt="" />
+          <Image unoptimized src="/series/frankie-cards.png" width="32" height="32" alt="" />
+          <span>⋯</span>
+        </span>
+        <span>{en ? "Learn more" : "了解更多"}</span>
+        <span aria-hidden="true">↗</span>
+      </a>
     </main>
   );
 }
